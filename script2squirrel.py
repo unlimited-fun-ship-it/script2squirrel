@@ -17,8 +17,45 @@ import json
 import os
 import re
 import sys
+import urllib.request
 from dataclasses import dataclass, field
 from typing import Optional
+
+VERSION = "0.8.0"
+RELEASES_LATEST_URL = "https://api.github.com/repos/unlimited-fun-ship-it/script2squirrel/releases/latest"
+RELEASES_PAGE_URL = "https://github.com/unlimited-fun-ship-it/script2squirrel/releases/latest"
+
+
+def _version_tuple(version: str) -> tuple[int, int, int]:
+    numbers = []
+    for part in version.lstrip("v").replace("-", ".").split("."):
+        digits = "".join(c for c in part if c.isdigit())
+        if digits:
+            numbers.append(int(digits))
+        if len(numbers) == 3:
+            break
+    while len(numbers) < 3:
+        numbers.append(0)
+    return numbers[0], numbers[1], numbers[2]
+
+
+def check_updates() -> str:
+    try:
+        request = urllib.request.Request(RELEASES_LATEST_URL, headers={
+            "User-Agent": "script2squirrel/" + VERSION,
+            "Accept": "application/vnd.github+json",
+        })
+        with urllib.request.urlopen(request, timeout=8) as response:
+            data = json.load(response)
+        latest = str(data.get("tag_name", "")).strip()
+        if not latest:
+            return "update check failed: release JSON did not contain tag_name"
+        if _version_tuple(latest) > _version_tuple(VERSION):
+            return f"update available: {latest} (you have {VERSION}) - {RELEASES_PAGE_URL}"
+        return f"up to date: {VERSION} (latest {latest})"
+    except Exception as exc:  # noqa: BLE001 - report any network/parse problem
+        return f"update check failed: {exc}"
+
 
 # ---------------------------------------------------------------------------
 # Parsing
@@ -613,8 +650,74 @@ def sq_string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _sq_tokens_for_factor(line: str):
+    """Tokenize generated Squirrel: (kind, raw); comments are skipped."""
+    tokens = []
+    i = 0
+    n = len(line)
+    while i < n:
+        c = line[i]
+        if c in " \t":
+            b = i
+            while i < n and line[i] in " \t":
+                i += 1
+            tokens.append(("ws", line[b:i]))
+            continue
+        if line.startswith("//", i):
+            break
+        if c == '"':
+            b = i
+            i += 1
+            while i < n:
+                if line[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if line[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            tokens.append(("str", line[b:i]))
+            continue
+        if c.isdigit() or (c == "-" and i + 1 < n and line[i + 1].isdigit()):
+            b = i
+            i += 1
+            while i < n and (line[i].isdigit() or line[i] == "."):
+                i += 1
+            tokens.append(("num", line[b:i]))
+            continue
+        if c.isalpha() or c == "_":
+            b = i
+            i += 1
+            while i < n and (line[i].isalnum() or line[i] == "_"):
+                i += 1
+            tokens.append(("ident", line[b:i]))
+            continue
+        tokens.append(("punct", c))
+        i += 1
+    return tokens
+
+
+def _parse_generated_monitor(text: str):
+    lines = text.split("\n") if text else []
+    literals = []
+    skeleton = []
+    for line_idx, line in enumerate(lines):
+        pos = 0
+        for kind, raw in _sq_tokens_for_factor(line):
+            if kind in ("str", "num"):
+                start = line.find(raw, pos)
+                if start < 0:
+                    return None
+                literals.append((line_idx, start, start + len(raw), raw, kind))
+                pos = start + len(raw)
+                skeleton.append(("L", kind))
+            else:
+                skeleton.append((kind, raw))
+    return {"lines": lines, "literals": literals, "skeleton": tuple(skeleton)}
+
+
 class Emitter:
-    def __init__(self, source_name: str, source_lines: bool = False):
+    def __init__(self, source_name: str, source_lines: bool = False, factor_monitors: bool = False):
         self.source_name = source_name
         self.source_lines = source_lines
         self.out: list[str] = []
@@ -623,6 +726,10 @@ class Emitter:
         self.condition_count = 0
         self.command_count = 0
         self.monitor_count = 0
+        self.factor_monitors = factor_monitors
+        self.factor_plan: dict[int, tuple[str, str]] = {}
+        self.factor_helpers: list[str] = []
+        self.factor_stats = {"helpers": 0, "monitors": 0}
 
     def emit(self, text: str = "") -> None:
         self.out.append("    " * self.indent + text)
@@ -793,19 +900,14 @@ class Emitter:
                 continue
             assert isinstance(node, Block)
             if node.kind == "monitor":
-                self.monitor_count += 1
-                if node.header and node.line.text.lower().startswith("monitor_event"):
-                    cond = self.combine_conditions(node.conditions)
-                    self.emit(f"CS.onEvent({sq_string(node.header)}, function({ 'ctx' }) {{")
+                if id(node) in self.factor_plan:
+                    name, args, cond_count, cmd_count = self.factor_plan[id(node)]
+                    self.monitor_count += 1
+                    self.condition_count += cond_count
+                    self.command_count += cmd_count
+                    self.emit(f"{name}({args});")
                 else:
-                    cond = self.combine_conditions(node.conditions)
-                    self.emit(f"CS.onConditions(function(ctx) {{")
-                self.indent += 1
-                if node.conditions:
-                    self.emit(f"if (!({cond})) {{ return; }}")
-                self.emit_block(node)
-                self.indent -= 1
-                self.emit("});")
+                    self._emit_monitor_node(node)
             elif node.kind == "while":
                 cond = self.combine_conditions(node.conditions)
                 if node.negated:
@@ -836,6 +938,105 @@ class Emitter:
             else:
                 # nested plain script block
                 self.emit_block(node)
+
+    def _emit_monitor_node(self, node: Block) -> None:
+        self.monitor_count += 1
+        if node.header and node.line.text.lower().startswith("monitor_event"):
+            cond = self.combine_conditions(node.conditions)
+            self.emit(f"CS.onEvent({sq_string(node.header)}, function({ 'ctx' }) {{")
+        else:
+            cond = self.combine_conditions(node.conditions)
+            self.emit(f"CS.onConditions(function(ctx) {{")
+        self.indent += 1
+        if node.conditions:
+            self.emit(f"if (!({cond})) {{ return; }}")
+        self.emit_block(node)
+        self.indent -= 1
+        self.emit("});")
+
+    def _render_monitor(self, node: Block) -> str:
+        sub = Emitter(self.source_name, source_lines=False, factor_monitors=False)
+        sub.indent = 0
+        sub._emit_monitor_node(node)
+        return "\n".join(sub.out)
+
+    def _build_factor_plan(self, root: Block) -> None:
+        candidates: list[Block] = []
+
+        def walk(block: Block, inside_monitor: bool) -> None:
+            for node in block.commands:
+                if not isinstance(node, Block):
+                    continue
+                if node.kind == "monitor":
+                    if not inside_monitor:
+                        candidates.append(node)
+                    walk(node, True)
+                else:
+                    walk(node, inside_monitor)
+
+        walk(root, False)
+
+        def count_commands(blk: Block) -> int:
+            total = 0
+            for node in blk.commands:
+                if isinstance(node, Command):
+                    total += 1
+                else:
+                    total += count_commands(node)
+            return total
+
+        entries = []
+        for mon in candidates:
+            parsed = _parse_generated_monitor(self._render_monitor(mon))
+            if parsed is not None:
+                entries.append({"mon": mon, **parsed,
+                                "event": mon.header or "monitor_conditions",
+                                "condition_count": len(mon.conditions),
+                                "command_count": count_commands(mon)})
+        groups: dict[tuple, list[dict]] = {}
+        order = []
+        for entry in entries:
+            key = (entry["event"], entry["skeleton"])
+            if key not in groups:
+                groups[key] = []
+                order.append(key)
+            groups[key].append(entry)
+        helper_index = 0
+        for key in order:
+            group = groups[key]
+            if len(group) < 2:
+                continue
+            literal_count = len(group[0]["literals"])
+            if literal_count == 0:
+                continue
+            varying = [li for li in range(literal_count)
+                       if any(e["literals"][li][3] != group[0]["literals"][li][3] for e in group)]
+            if not varying or len(varying) > 8:
+                continue
+            name = f"__s2s_monitor_factory_{helper_index}"
+            helper_index += 1
+            params = [f"p{i}" for i in range(len(varying))]
+            body_lines = list(group[0]["lines"])
+            by_line: dict[int, list[tuple[int, int, str]]] = {}
+            for param_idx, li in enumerate(varying):
+                line_idx, start, end, _raw, _kind = group[0]["literals"][li]
+                by_line.setdefault(line_idx, []).append((start, end, params[param_idx]))
+            for line_idx, repls in by_line.items():
+                line = body_lines[line_idx]
+                for start, end, pname in sorted(repls, reverse=True):
+                    line = line[:start] + pname + line[end:]
+                body_lines[line_idx] = line
+            self.factor_helpers.append(f"function {name}({', '.join(params)}) {{")
+            for line in body_lines:
+                self.factor_helpers.append("    " + line)
+            self.factor_helpers.append("}")
+            self.factor_helpers.append("")
+            for entry in group:
+                args = ", ".join(entry["literals"][li][3] for li in varying)
+                self.factor_plan[id(entry["mon"])] = (name, args, entry["condition_count"],
+                                                     entry["command_count"])
+                self.factor_stats["monitors"] += 1
+        self.factor_stats["helpers"] = helper_index
 
     def emit_for_each(self, node: Block) -> None:
         words = tokenize(node.for_header)
@@ -877,6 +1078,14 @@ class Emitter:
                 self.emit(f"CS.declareCounterPersistent({sq_string(node.args.split()[0])});")
         if any(isinstance(n, Command) and n.name.lower() == "declare_counter" for n in root.commands):
             self.emit()
+        if self.factor_monitors:
+            self._build_factor_plan(root)
+            while self.factor_helpers and self.factor_helpers[-1] == "":
+                self.factor_helpers.pop()
+            for helper_line in self.factor_helpers:
+                self.emit(helper_line)
+            if self.factor_helpers:
+                self.emit()
         self.emit_block(root)
         self.emit()
         self.emit("return {};")
@@ -884,11 +1093,11 @@ class Emitter:
 
 
 def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines: bool = False,
-            optimize: bool = False, aggressive: bool = False) -> dict:
+            optimize: bool = False, aggressive: bool = False, factor_helpers: bool = False) -> dict:
     root, lines, included = parse_file(src)
     stats = new_optimization_stats()
     apply_optimizations(root, stats, 2 if aggressive else (1 if optimize else 0))
-    emitter = Emitter(src, source_lines=source_lines)
+    emitter = Emitter(src, source_lines=source_lines, factor_monitors=factor_helpers)
     text = emitter.emit_file(root)
     with open(dst, "w", encoding="utf-8") as fh:
         fh.write(text)
@@ -905,6 +1114,8 @@ def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines:
         "unsupported": emitter.report,
         "unmapped_count": len(emitter.report),
     }
+    if factor_helpers:
+        report["factored"] = dict(emitter.factor_stats)
     if report_json:
         with open(report_json, "w", encoding="utf-8") as fh:
             json.dump(report, fh, indent=1)
@@ -933,18 +1144,31 @@ def analyze(src: str, optimize: bool = False, aggressive: bool = False) -> dict:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Convert a Total War campaign text script to a Squirrel module.")
-    ap.add_argument("input", help="campaign_script.txt")
+    ap.add_argument("input", nargs="?", help="campaign_script.txt")
     ap.add_argument("output", nargs="?", help="output .nut file (optional with --check)")
     ap.add_argument("--report", help="write a JSON conversion report here")
     ap.add_argument("--strict", action="store_true", help="exit non-zero if anything is unmapped")
     ap.add_argument("--check", action="store_true", help="parse and report only; do not write output")
     ap.add_argument("--source-lines", action="store_true", help="emit // file:line comments for each element")
     ap.add_argument("--optimize", action="store_true", help="run the optional output optimization pass")
+    ap.add_argument("--factor-helpers", action="store_true",
+                    help="emit helper functions for monitors that differ only in literals")
     ap.add_argument("--suggest-factoring", action="store_true",
                     help="analyze monitors that differ only in parameter-like tokens and print a helper template")
+    ap.add_argument("--check-updates", action="store_true", help="check GitHub for a newer release")
+    ap.add_argument("--version", action="store_true", help="print the converter version")
     ap.add_argument("--aggressive", action="store_true",
                     help="aggressive optimization (implies --optimize): drop unused counters and merge duplicate monitors")
     args = ap.parse_args(argv)
+    if args.version:
+        print(f"script2squirrel {VERSION}")
+        return 0
+    if args.input is None:
+        if args.check_updates:
+            print(check_updates())
+            return 0
+        ap.print_usage()
+        return 1
     if not args.check and not args.output:
         print("script2squirrel: output path is required unless --check is used", file=sys.stderr)
         return 1
@@ -953,7 +1177,8 @@ def main(argv: list[str]) -> int:
             report = analyze(args.input, optimize=args.optimize, aggressive=args.aggressive)
         else:
             report = convert(args.input, args.output, args.report, source_lines=args.source_lines,
-                             optimize=args.optimize, aggressive=args.aggressive)
+                             optimize=args.optimize, aggressive=args.aggressive,
+                             factor_helpers=args.factor_helpers)
     except (ParseError, OSError) as exc:
         print(f"script2squirrel: {exc}", file=sys.stderr)
         return 1
@@ -967,6 +1192,9 @@ def main(argv: list[str]) -> int:
               f"constant ifs {opt['constant_ifs']}, trailing returns {opt['trailing_returns']}")
         if args.aggressive:
             print(f"aggressive: unused counters {opt['unused_counters']}, merged monitors {opt['merged_monitors']}")
+    if args.factor_helpers:
+        factored = report.get("factored", {})
+        print(f"factored: {factored.get('helpers', 0)} helper(s), {factored.get('monitors', 0)} monitor(s) replaced")
     if report["included"]:
         print("included: " + ", ".join(report["included"]))
     if args.suggest_factoring:
@@ -978,6 +1206,8 @@ def main(argv: list[str]) -> int:
             return 1
     for item in report["unsupported"]:
         print(f"  line {item['line']}: {item['reason']}: {item['text']}")
+    if args.check_updates:
+        print(check_updates())
     if args.strict and report["unmapped_count"]:
         print(f"strict: failing because {report['unmapped_count']} item(s) are unmapped", file=sys.stderr)
         return 2

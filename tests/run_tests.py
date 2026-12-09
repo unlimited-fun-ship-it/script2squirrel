@@ -134,6 +134,26 @@ else:
     if not failures:
         print('ok   --suggest-factoring detects parameterizable monitor group')
 
+# --factor-helpers: emits a helper function + calls for literal-only differences.
+r = subprocess.run([sys.executable, str(TOOL), str(HERE / 'sample_factoring.txt'),
+                    str(HERE / 'sample_factoring.nut'), '--report', str(HERE / 'sample_factoring.report.json'),
+                    '--factor-helpers'], capture_output=True, text=True)
+if r.returncode != 0:
+    print(f'FAIL factor-helpers: converter failed: {r.stderr}'); failures += 1
+else:
+    factored_text = (HERE / 'sample_factoring.nut').read_text()
+    factored_report = json.loads((HERE / 'sample_factoring.report.json').read_text())
+    if 'function __s2s_monitor_factory_0' not in factored_text:
+        print('FAIL factor-helpers: helper function missing'); failures += 1
+    if factored_text.count('__s2s_monitor_factory_0(') < 4:
+        print('FAIL factor-helpers: expected helper definition + 3 calls'); failures += 1
+    if factored_report.get('factored') != {'helpers': 1, 'monitors': 3}:
+        print(f'FAIL factor-helpers: unexpected report {factored_report.get("factored")}'); failures += 1
+    if 'factored: 1 helper(s), 3 monitor(s) replaced' not in r.stdout:
+        print('FAIL factor-helpers: stdout summary missing'); failures += 1
+    if not failures:
+        print('ok   --factor-helpers emits helper function and calls')
+
 # include_script: report must list the included file and its contents must be inlined.
 report = json.loads((HERE / 'sample_constructs.report.json').read_text())
 if report.get('included') != ['sample_included.txt']:

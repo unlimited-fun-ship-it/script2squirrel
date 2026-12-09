@@ -146,6 +146,7 @@ struct AppState {
     bool optimize = false;
     bool aggressive = false;
     bool suggest_factor = false;
+    bool factor_helpers = false;
     std::string factoring_text;
     std::string status;
     bool status_error = false;
@@ -182,7 +183,7 @@ static void do_convert(AppState& app) {
     app.status_error = false;
     try {
         app.report = convert(fs::path(app.input_path), fs::path(app.output_path), std::nullopt, app.source_lines,
-                             app.optimize, app.aggressive);
+                             app.optimize, app.aggressive, app.factor_helpers);
         app.report_json = report_to_json(app.report);
         app.has_report = true;
         app.factoring_text.clear();
@@ -301,6 +302,8 @@ static void draw_ui(AppState& app) {
         ImGui::SetTooltip("Drop unused counters and merge monitors with identical event/conditions");
     }
     ImGui::Checkbox("Suggest monitor factories", &app.suggest_factor);
+    ImGui::SameLine(0, 24);
+    ImGui::Checkbox("Emit monitor factories", &app.factor_helpers);
 
     if (ImGui::Button("Convert", ImVec2(160, 0))) {
         do_convert(app);
@@ -320,6 +323,11 @@ static void draw_ui(AppState& app) {
         }
     }
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Check for updates")) {
+        app.status = format_update_check(check_for_updates());
+        app.status_error = false;
+    }
     ImGui::SameLine();
     if (ImGui::Button("Open output folder")) {
         const std::string dir = fs::path(app.output_path).parent_path().string();
@@ -345,6 +353,10 @@ static void draw_ui(AppState& app) {
                 ImGui::Text("Aggressive: unused counters %d, merged monitors %d",
                             app.report.optimizations.unused_counters, app.report.optimizations.merged_monitors);
             }
+        }
+        if (app.factor_helpers) {
+            ImGui::Text("Factored: %d helper(s), %d monitor(s) replaced",
+                        app.report.factory_helpers, app.report.factory_monitors);
         }
         if (!app.report.included.empty()) {
             std::string included;

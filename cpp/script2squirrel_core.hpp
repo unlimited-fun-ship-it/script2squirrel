@@ -143,6 +143,156 @@ static std::string json_string(std::string_view s) {
 }
 
 // ---------------------------------------------------------------------------
+// Version + update check (GitHub releases)
+// ---------------------------------------------------------------------------
+
+#define SCRIPT2SQUIRREL_VERSION "0.8.0"
+#define SCRIPT2SQUIRREL_RELEASE_URL "https://github.com/unlimited-fun-ship-it/script2squirrel/releases/latest"
+#define SCRIPT2SQUIRREL_API_HOST "api.github.com"
+#define SCRIPT2SQUIRREL_API_PATH "/repos/unlimited-fun-ship-it/script2squirrel/releases/latest"
+
+struct UpdateCheck {
+    bool ok = false;
+    bool newer = false;
+    std::string latest;
+    std::string url;
+    std::string error;
+};
+
+static std::vector<int> parse_version_numbers(const std::string& version) {
+    std::vector<int> numbers;
+    int current = 0;
+    bool in_number = false;
+    for (char c : version) {
+        if (c >= '0' && c <= '9') {
+            current = current * 10 + (c - '0');
+            in_number = true;
+        }
+        else if (in_number) {
+            numbers.push_back(current);
+            current = 0;
+            in_number = false;
+            if (c == '-') break;
+        }
+    }
+    if (in_number) numbers.push_back(current);
+    return numbers;
+}
+
+static bool version_is_newer(const std::string& latest, const std::string& current) {
+    const std::vector<int> a = parse_version_numbers(latest);
+    const std::vector<int> b = parse_version_numbers(current);
+    for (size_t i = 0; i < 3; ++i) {
+        const int ai = i < a.size() ? a[i] : 0;
+        const int bi = i < b.size() ? b[i] : 0;
+        if (ai != bi) return ai > bi;
+    }
+    return false;
+}
+
+#ifdef _WIN32
+#include <windows.h>
+#include <winhttp.h>
+#define S2S_WIDEN2(x) L##x
+#define S2S_WIDEN(x) S2S_WIDEN2(x)
+static std::string fetch_github_release_json() {
+    std::string body;
+    HINTERNET session = WinHttpOpen(L"script2squirrel/" S2S_WIDEN(SCRIPT2SQUIRREL_VERSION),
+                                    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+                                    WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return body;
+    HINTERNET connection = WinHttpConnect(session, S2S_WIDEN(SCRIPT2SQUIRREL_API_HOST), INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!connection) { WinHttpCloseHandle(session); return body; }
+    HINTERNET request = WinHttpOpenRequest(connection, L"GET",
+                                           S2S_WIDEN(SCRIPT2SQUIRREL_API_PATH), nullptr, WINHTTP_NO_REFERER,
+                                           WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (request) {
+        const wchar_t* headers = L"User-Agent: script2squirrel\r\nAccept: application/vnd.github+json\r\n";
+        if (WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(request, nullptr)) {
+            char buffer[8192];
+            DWORD read = 0;
+            while (WinHttpReadData(request, buffer, sizeof(buffer), &read) && read > 0) {
+                body.append(buffer, read);
+                if (body.size() > 256 * 1024) break;
+            }
+        }
+        WinHttpCloseHandle(request);
+    }
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return body;
+}
+#else
+static std::string fetch_github_release_json() {
+    const std::string url = "https://" SCRIPT2SQUIRREL_API_HOST SCRIPT2SQUIRREL_API_PATH;
+    const std::string commands[] = {
+        "curl -fsSL --max-time 8 -H 'User-Agent: script2squirrel' -H 'Accept: application/vnd.github+json' '" + url + "' 2>/dev/null",
+        "wget -qO- --timeout=8 --header='User-Agent: script2squirrel' '" + url + "' 2>/dev/null",
+    };
+    for (const std::string& command : commands) {
+        FILE* pipe = popen(command.c_str(), "r");
+        if (!pipe) continue;
+        std::string body;
+        char buffer[4096];
+        size_t n = 0;
+        while ((n = fread(buffer, 1, sizeof(buffer), pipe)) > 0) {
+            body.append(buffer, n);
+            if (body.size() > 256 * 1024) break;
+        }
+        pclose(pipe);
+        if (!body.empty()) return body;
+    }
+    return {};
+}
+#endif
+
+static UpdateCheck check_for_updates() {
+    UpdateCheck result;
+    const std::string json = fetch_github_release_json();
+    if (json.empty()) {
+        result.error = "could not reach GitHub (no curl/wget/network?)";
+        return result;
+    }
+    const std::string key = "\"tag_name\"";
+    size_t pos = json.find(key);
+    if (pos == std::string::npos) {
+        result.error = "release JSON did not contain tag_name";
+        return result;
+    }
+    pos = json.find(':', pos + key.size());
+    if (pos == std::string::npos) {
+        result.error = "malformed release JSON";
+        return result;
+    }
+    pos = json.find('"', pos + 1);
+    if (pos == std::string::npos) {
+        result.error = "malformed release JSON";
+        return result;
+    }
+    const size_t end = json.find('"', pos + 1);
+    if (end == std::string::npos) {
+        result.error = "malformed release JSON";
+        return result;
+    }
+    result.latest = json.substr(pos + 1, end - pos - 1);
+    result.ok = true;
+    result.newer = version_is_newer(result.latest, SCRIPT2SQUIRREL_VERSION);
+    result.url = SCRIPT2SQUIRREL_RELEASE_URL;
+    return result;
+}
+
+static std::string format_update_check(const UpdateCheck& update) {
+    if (!update.ok) {
+        return "update check failed: " + update.error;
+    }
+    if (update.newer) {
+        return "update available: " + update.latest + " (you have " SCRIPT2SQUIRREL_VERSION ") - " + update.url;
+    }
+    return "up to date: " SCRIPT2SQUIRREL_VERSION " (latest " + update.latest + ")";
+}
+
+// ---------------------------------------------------------------------------
 // Tokenizer / comment stripping / file reading
 // ---------------------------------------------------------------------------
 
@@ -1090,10 +1240,122 @@ struct ReportItem {
     std::string text;
 };
 
+struct SqToken {
+    std::string kind;
+    std::string raw;
+};
+
+struct SqLiteral {
+    int line = 0;
+    int start = 0;
+    int end = 0;
+    std::string raw;
+    std::string kind;
+};
+
+struct FactorMonitorCode {
+    const Block* monitor = nullptr;
+    std::vector<std::string> lines;
+    std::vector<SqLiteral> literals;
+    std::string skeleton;
+    std::string event;
+    int condition_count = 0;
+    int command_count = 0;
+};
+
+static std::vector<SqToken> tokenize_squirrel_line(const std::string& line) {
+    std::vector<SqToken> tokens;
+    size_t i = 0;
+    const size_t n = line.size();
+    while (i < n) {
+        const char c = line[i];
+        if (c == ' ' || c == '\t') {
+            const size_t b = i;
+            while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+            tokens.push_back(SqToken{"ws", line.substr(b, i - b)});
+            continue;
+        }
+        if (i + 1 < n && line[i] == '/' && line[i + 1] == '/') {
+            break;
+        }
+        if (c == '"') {
+            const size_t b = i;
+            ++i;
+            while (i < n) {
+                if (line[i] == '\\' && i + 1 < n) {
+                    i += 2;
+                    continue;
+                }
+                if (line[i] == '"') {
+                    ++i;
+                    break;
+                }
+                ++i;
+            }
+            tokens.push_back(SqToken{"str", line.substr(b, i - b)});
+            continue;
+        }
+        if (std::isdigit(static_cast<unsigned char>(c)) ||
+            (c == '-' && i + 1 < n && std::isdigit(static_cast<unsigned char>(line[i + 1])))) {
+            const size_t b = i;
+            ++i;
+            while (i < n && (std::isdigit(static_cast<unsigned char>(line[i])) || line[i] == '.')) ++i;
+            tokens.push_back(SqToken{"num", line.substr(b, i - b)});
+            continue;
+        }
+        if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
+            const size_t b = i;
+            ++i;
+            while (i < n && (std::isalnum(static_cast<unsigned char>(line[i])) || line[i] == '_')) ++i;
+            tokens.push_back(SqToken{"ident", line.substr(b, i - b)});
+            continue;
+        }
+        tokens.push_back(SqToken{"punct", std::string(1, c)});
+        ++i;
+    }
+    return tokens;
+}
+
+static bool parse_generated_monitor(const std::string& text, FactorMonitorCode& out) {
+    std::vector<std::string> lines;
+    std::string line;
+    std::istringstream in(text);
+    while (std::getline(in, line)) {
+        lines.push_back(line);
+    }
+    if (!text.empty() && text.back() == '\n' && !lines.empty()) {
+        // getline already produced the final empty line? keep behaviour aligned with split()
+    }
+    std::string skeleton;
+    std::vector<SqLiteral> literals;
+    for (size_t li = 0; li < lines.size(); ++li) {
+        size_t pos = 0;
+        for (const SqToken& token : tokenize_squirrel_line(lines[li])) {
+            if (token.kind == "str" || token.kind == "num") {
+                const size_t start = lines[li].find(token.raw, pos);
+                if (start == std::string::npos) return false;
+                literals.push_back(SqLiteral{static_cast<int>(li), static_cast<int>(start),
+                                             static_cast<int>(start + token.raw.size()), token.raw, token.kind});
+                pos = start + token.raw.size();
+                skeleton += "L" + token.kind + "\x1f";
+            }
+            else {
+                skeleton += token.kind + ":" + token.raw + "\x1f";
+            }
+        }
+        skeleton += "\x1e";
+    }
+    out.lines = std::move(lines);
+    out.literals = std::move(literals);
+    out.skeleton = std::move(skeleton);
+    return true;
+}
+
 class Emitter {
 public:
-    Emitter(std::string source_name, bool source_lines, std::ostream& out)
-        : m_source_name(std::move(source_name)), m_source_lines(source_lines), m_out(out) {}
+    Emitter(std::string source_name, bool source_lines, std::ostream& out, bool factor_monitors = false)
+        : m_source_name(std::move(source_name)), m_source_lines(source_lines), m_out(out),
+          m_factor_monitors(factor_monitors) {}
 
     void emit_file(const std::shared_ptr<Block>& root) {
         emit("// Generated by script2squirrel from " + basename_of(m_source_name));
@@ -1121,6 +1383,15 @@ public:
         if (any_declare) {
             emit();
         }
+        if (m_factor_monitors) {
+            build_factor_plan(*root);
+            for (const std::string& helper : m_factor_helpers) {
+                emit(helper);
+            }
+            if (!m_factor_helpers.empty()) {
+                emit();
+            }
+        }
         emit_block(*root);
         emit();
         emit("return {};");
@@ -1131,6 +1402,8 @@ public:
     int condition_count() const { return m_condition_count; }
     int command_count() const { return m_command_count; }
     int monitor_count() const { return m_monitor_count; }
+    int factor_helpers() const { return m_factor_helper_count; }
+    int factor_monitors() const { return m_factor_monitor_count; }
     const std::vector<ReportItem>& report() const { return m_report; }
 
 private:
@@ -1409,6 +1682,132 @@ private:
         return "CS.command(" + sq_string(cmd.line.text) + ");";
     }
 
+    void emit_monitor_node(const Block& child) {
+        ++m_monitor_count;
+        const std::string cond = combine_conditions(child.conditions);
+        if (!child.header.empty() && starts_with_ci(child.line.text, "monitor_event")) {
+            emit("CS.onEvent(" + sq_string(child.header) + ", function(ctx) {");
+        }
+        else {
+            emit("CS.onConditions(function(ctx) {");
+        }
+        ++m_indent;
+        if (!child.conditions.empty()) {
+            emit("if (!(" + cond + ")) { return; }");
+        }
+        emit_block(child);
+        --m_indent;
+        emit("});");
+    }
+
+    std::string render_monitor(const Block& child) {
+        std::ostringstream oss;
+        Emitter sub(m_source_name, false, oss, false);
+        sub.m_indent = 0;
+        sub.emit_monitor_node(child);
+        return oss.str();
+    }
+
+    static int count_commands(const Block& block) {
+        int total = 0;
+        for (const Node& node : block.commands) {
+            if (node.kind == Node::Kind::Command) ++total;
+            else total += count_commands(*node.block);
+        }
+        return total;
+    }
+
+    void collect_factor_monitors(const Block& block, bool inside_monitor, std::vector<const Block*>& out) {
+        for (const Node& node : block.commands) {
+            if (node.kind != Node::Kind::Block) continue;
+            if (node.block->kind == "monitor") {
+                if (!inside_monitor) out.push_back(node.block.get());
+                collect_factor_monitors(*node.block, true, out);
+            }
+            else {
+                collect_factor_monitors(*node.block, inside_monitor, out);
+            }
+        }
+    }
+
+    void build_factor_plan(const Block& root) {
+        std::vector<const Block*> candidates;
+        collect_factor_monitors(root, false, candidates);
+        std::vector<FactorMonitorCode> entries;
+        for (const Block* mon : candidates) {
+            FactorMonitorCode entry;
+            entry.monitor = mon;
+            entry.event = mon->header.empty() ? "monitor_conditions" : mon->header;
+            entry.condition_count = static_cast<int>(mon->conditions.size());
+            entry.command_count = count_commands(*mon);
+            if (parse_generated_monitor(render_monitor(*mon), entry)) {
+                entries.push_back(std::move(entry));
+            }
+        }
+        std::map<std::string, std::vector<size_t>> groups;
+        std::vector<std::string> order;
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const std::string key = entries[i].event + "\x1f" + entries[i].skeleton;
+            if (groups.find(key) == groups.end()) order.push_back(key);
+            groups[key].push_back(i);
+        }
+        for (const std::string& key : order) {
+            std::vector<size_t>& group = groups[key];
+            if (group.size() < 2) continue;
+            const FactorMonitorCode& first = entries[group[0]];
+            const size_t literal_count = first.literals.size();
+            if (literal_count == 0) continue;
+            std::vector<size_t> varying;
+            for (size_t li = 0; li < literal_count; ++li) {
+                bool differs = false;
+                for (size_t gi = 1; gi < group.size(); ++gi) {
+                    if (entries[group[gi]].literals[li].raw != first.literals[li].raw) {
+                        differs = true;
+                        break;
+                    }
+                }
+                if (differs) varying.push_back(li);
+            }
+            if (varying.empty() || varying.size() > 8) continue;
+            const std::string name = "__s2s_monitor_factory_" + std::to_string(m_factor_helper_count++);
+            std::vector<std::string> params;
+            for (size_t i = 0; i < varying.size(); ++i) params.push_back("p" + std::to_string(i));
+            std::vector<std::string> body_lines = first.lines;
+            for (size_t pi = 0; pi < varying.size(); ++pi) {
+                const SqLiteral& literal = first.literals[varying[pi]];
+                std::string& line = body_lines[static_cast<size_t>(literal.line)];
+                line = line.substr(0, static_cast<size_t>(literal.start)) + params[pi] +
+                       line.substr(static_cast<size_t>(literal.end));
+            }
+            std::string header = "function " + name + "(";
+            for (size_t i = 0; i < params.size(); ++i) {
+                if (i) header += ", ";
+                header += params[i];
+            }
+            header += ") {";
+            m_factor_helpers.push_back(header);
+            for (const std::string& line : body_lines) {
+                m_factor_helpers.push_back("    " + line);
+            }
+            m_factor_helpers.push_back("}");
+            m_factor_helpers.push_back("");
+            for (size_t gi = 0; gi < group.size(); ++gi) {
+                const FactorMonitorCode& entry = entries[group[gi]];
+                std::string args;
+                for (size_t pi = 0; pi < varying.size(); ++pi) {
+                    if (pi) args += ", ";
+                    args += entry.literals[varying[pi]].raw;
+                }
+                m_factor_plan[entry.monitor] = {name, args};
+                m_factor_counts[entry.monitor] = {entry.condition_count, entry.command_count};
+                ++m_factor_monitor_count;
+            }
+        }
+        while (!m_factor_helpers.empty() && m_factor_helpers.back().empty()) {
+            m_factor_helpers.pop_back();
+        }
+    }
+
     void emit_block(const Block& block) {
         for (const Node& node : block.commands) {
             if (m_source_lines) {
@@ -1422,21 +1821,16 @@ private:
             }
             const Block& child = *node.block;
             if (child.kind == "monitor") {
-                ++m_monitor_count;
-                const std::string cond = combine_conditions(child.conditions);
-                if (!child.header.empty() && starts_with_ci(child.line.text, "monitor_event")) {
-                    emit("CS.onEvent(" + sq_string(child.header) + ", function(ctx) {");
+                auto plan = m_factor_plan.find(&child);
+                if (m_factor_monitors && plan != m_factor_plan.end()) {
+                    ++m_monitor_count;
+                    m_condition_count += m_factor_counts[&child].first;
+                    m_command_count += m_factor_counts[&child].second;
+                    emit(plan->second.first + "(" + plan->second.second + ");");
                 }
                 else {
-                    emit("CS.onConditions(function(ctx) {");
+                    emit_monitor_node(child);
                 }
-                ++m_indent;
-                if (!child.conditions.empty()) {
-                    emit("if (!(" + cond + ")) { return; }");
-                }
-                emit_block(child);
-                --m_indent;
-                emit("});");
             }
             else if (child.kind == "while") {
                 std::string cond = combine_conditions(child.conditions);
@@ -1518,6 +1912,12 @@ private:
     bool m_source_lines = false;
     std::ostream& m_out;
     int m_output_lines = 0;
+    bool m_factor_monitors = false;
+    std::map<const Block*, std::pair<std::string, std::string>> m_factor_plan; // name, args
+    std::map<const Block*, std::pair<int, int>> m_factor_counts; // conditions, commands
+    std::vector<std::string> m_factor_helpers;
+    int m_factor_helper_count = 0;
+    int m_factor_monitor_count = 0;
     std::vector<ReportItem> m_report;
     int m_indent = 0;
     int m_condition_count = 0;
@@ -1531,6 +1931,9 @@ private:
 
 struct Report {
     OptimizeStats optimizations;
+    bool factor_helpers_enabled = false;
+    int factory_helpers = 0;
+    int factory_monitors = 0;
     std::string source;
     std::optional<std::string> output;
     int source_lines = 0;
@@ -1586,8 +1989,14 @@ static std::string report_to_json(const Report& report) {
         }
         out += " ],\n";
     }
-    out += " \"unmapped_count\": " + std::to_string(report.unsupported.size()) + "\n";
-    out += "}";
+    out += " \"unmapped_count\": " + std::to_string(report.unsupported.size());
+    if (report.factor_helpers_enabled) {
+        out += ",\n \"factored\": {\n";
+        out += "  \"helpers\": " + std::to_string(report.factory_helpers) + ",\n";
+        out += "  \"monitors\": " + std::to_string(report.factory_monitors) + "\n";
+        out += " }";
+    }
+    out += "\n}";
     return out;
 }
 
@@ -1609,7 +2018,7 @@ static Report build_report(const fs::path& src, const std::optional<fs::path>& d
 }
 
 static Report convert(const fs::path& src, const fs::path& dst, const std::optional<fs::path>& report_json,
-                      bool source_lines, bool optimize, bool aggressive) {
+                      bool source_lines, bool optimize, bool aggressive, bool factor_helpers) {
     ParsedFile parsed = parse_file(src);
     OptimizeStats optimize_stats;
     apply_optimizations(*parsed.root, optimize_stats, aggressive ? 2 : (optimize ? 1 : 0));
@@ -1617,11 +2026,16 @@ static Report convert(const fs::path& src, const fs::path& dst, const std::optio
     if (!out) {
         throw std::runtime_error("cannot write " + dst.string());
     }
-    Emitter emitter(src.string(), source_lines, out);
+    Emitter emitter(src.string(), source_lines, out, factor_helpers);
     emitter.emit_file(parsed.root);
     out.flush();
     Report report = build_report(src, dst, parsed, emitter, emitter.output_lines());
     report.optimizations = optimize_stats;
+    if (factor_helpers) {
+        report.factor_helpers_enabled = true;
+        report.factory_helpers = emitter.factor_helpers();
+        report.factory_monitors = emitter.factor_monitors();
+    }
     if (report_json.has_value()) {
         std::ofstream out(*report_json, std::ios::binary);
         if (!out) {

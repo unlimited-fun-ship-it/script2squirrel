@@ -22,14 +22,14 @@ fi
 if command -v "$CC_WIN" >/dev/null 2>&1; then
     echo "building windows CLI with $CC_WIN"
     "$CC_WIN" -O2 -std=c++17 -static -static-libgcc -static-libstdc++ script2squirrel.cpp \
-        -o script2squirrel-windows-x86_64.exe
+        -o script2squirrel-windows-x86_64.exe -lwinhttp
     echo "building windows GUI (bundled Dear ImGui + Win32/DirectX 11)"
     "$CC_WIN" -O2 -std=c++17 -mwindows -static -static-libgcc -static-libstdc++ \
         -I"$IMGUI" -I"$IMGUI/backends" \
         gui_win32.cpp $IMGUI_SRC \
         "$IMGUI/backends/imgui_impl_win32.cpp" "$IMGUI/backends/imgui_impl_dx11.cpp" \
         -o script2squirrel-gui-windows-x86_64.exe \
-        -ld3d11 -ldxgi -ldwmapi -lcomdlg32 -lshell32 -lole32 -ld3dcompiler
+        -ld3d11 -ldxgi -ldwmapi -lcomdlg32 -lshell32 -lole32 -ld3dcompiler -lwinhttp
 else
     echo "note: $CC_WIN not found; skipping windows binaries"
 fi

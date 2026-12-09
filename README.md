@@ -102,6 +102,9 @@ script2squirrel campaign_script.txt out.nut --source-lines  # // file:line comme
 script2squirrel campaign_script.txt out.nut --optimize    # optional safe optimization pass
 script2squirrel campaign_script.txt out.nut --aggressive  # aggressive (implies --optimize)
 script2squirrel campaign_script.txt out.nut --suggest-factoring  # detect parameterizable monitors
+script2squirrel campaign_script.txt out.nut --factor-helpers      # emit helper functions + calls
+script2squirrel --check-updates                             # check GitHub for a newer release
+script2squirrel --version
 ```
 
 (The Python reference works the same way: `python3 script2squirrel.py ...`.)
@@ -198,8 +201,33 @@ factoring: 1 candidate group(s); 3 monitors
 
 The equivalent future Squirrel factoring would be a helper taking `p0`, instantiated once per
 value. Limitations: plain-command monitor bodies only (no nested `if`/`while`/braced command
-blocks in the body); parameters are printed as a template — automatic helper emission is a
-separate follow-up. The GUI shows the same report under "Monitor factory candidates".
+blocks in the body). The GUI shows the same report under "Monitor factory candidates".
+
+## Emit monitor factories (`--factor-helpers`, GUI: "Emit monitor factories")
+
+Turns the detected structure into actual Squirrel helper functions. Factoring is done on the
+**generated Squirrel code** (not hand-mapped source text), so it is mapping-safe: monitors are
+grouped only when their emitted token skeleton (everything except string/number literals) is
+identical, and only the differing literals become parameters. Every helper call is emitted at
+the original monitor position, preserving registration order.
+
+```
+function __s2s_monitor_factory_0(p0, p1) {
+    CS.onEvent("FactionTurnStart", function(ctx) {
+        if (!((CS.factionType(ctx) == p0))) { return; }
+        CS.consoleCommand(p1);
+    });
+}
+
+__s2s_monitor_factory_0("romans_julii", "\"add_money romans_julii, 1000\"");
+__s2s_monitor_factory_0("romans_scipii", "\"add_money romans_scipii, 1000\"");
+```
+
+Notes: parameters are whole literals (e.g. the full console-command string), which is robust but
+less concise than hand-written atom parameters; the same event name is required (the event name
+is never turned into a parameter); `--source-lines` comments inside factored helper bodies are
+dropped (the call site keeps a comment-free call). The report gains
+`"factored": {"helpers": N, "monitors": M}` and the CLI prints a `factored:` summary.
 
 ## What is preserved
 
@@ -254,6 +282,13 @@ python3 tests/run_tests.py
 CI runs the same command on push/PR. The tests convert sample scripts and check the emitted
 API calls, delimiter balance, report contents and module return value (no Squirrel
 interpreter needed).
+
+## Update check (`--check-updates`, GUI: "Check for updates")
+
+Optional, on demand (no automatic network calls): queries the GitHub API for the latest release
+in `unlimited-fun-ship-it/script2squirrel` and compares it with the built-in version. On Windows
+this uses WinHTTP; on Linux it uses `curl`/`wget` if available. The GUI has a "Check for updates"
+button and shows the result in its status line. `--version` prints the current version.
 
 ## Known limitations
 

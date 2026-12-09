@@ -22,6 +22,8 @@ int main(int argc, char** argv) {
     bool optimize = false;
     bool aggressive = false;
     bool suggest_factoring = false;
+    bool check_updates = false;
+    bool factor_helpers = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -54,6 +56,18 @@ int main(int argc, char** argv) {
             suggest_factoring = true;
             continue;
         }
+        if (arg == "--check-updates") {
+            check_updates = true;
+            continue;
+        }
+        if (arg == "--factor-helpers") {
+            factor_helpers = true;
+            continue;
+        }
+        if (arg == "--version") {
+            std::cout << "script2squirrel " SCRIPT2SQUIRREL_VERSION << "\n";
+            return 0;
+        }
         if (arg == "--report") {
             if (i + 1 >= argc) {
                 std::cerr << "script2squirrel: --report requires a path\n";
@@ -75,6 +89,10 @@ int main(int argc, char** argv) {
     }
 
     if (!input.has_value()) {
+        if (check_updates) {
+            std::cout << format_update_check(check_for_updates()) << "\n";
+            return 0;
+        }
         print_usage();
         return 1;
     }
@@ -89,7 +107,7 @@ int main(int argc, char** argv) {
             report = analyze(*input, optimize, aggressive);
         }
         else {
-            report = convert(*input, *output, report_path, source_lines, optimize, aggressive);
+            report = convert(*input, *output, report_path, source_lines, optimize, aggressive, factor_helpers);
         }
         std::cout << (check ? "checked " : "converted ") << report.source_lines
                   << " source lines -> " << report.output_lines << " Squirrel lines\n";
@@ -106,6 +124,10 @@ int main(int argc, char** argv) {
             std::cout << "aggressive: unused counters " << report.optimizations.unused_counters
                       << ", merged monitors " << report.optimizations.merged_monitors << "\n";
         }
+        if (factor_helpers) {
+            std::cout << "factored: " << report.factory_helpers << " helper(s), "
+                      << report.factory_monitors << " monitor(s) replaced\n";
+        }
         if (!report.included.empty()) {
             std::cout << "included: ";
             for (size_t i = 0; i < report.included.size(); ++i) {
@@ -115,6 +137,9 @@ int main(int argc, char** argv) {
                 std::cout << report.included[i];
             }
             std::cout << "\n";
+        }
+        if (check_updates) {
+            std::cout << format_update_check(check_for_updates()) << "\n";
         }
         if (suggest_factoring) {
             try {
