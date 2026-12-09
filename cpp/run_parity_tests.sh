@@ -12,14 +12,17 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/py" "$tmp/native"
 fail=0
-for f in tests/sample_basic.txt tests/sample_complex.txt tests/sample_constructs.txt tests/sample_mappings.txt; do
+for f in tests/sample_basic.txt tests/sample_complex.txt tests/sample_constructs.txt tests/sample_mappings.txt tests/sample_optimize.txt; do
     n=$(basename "$f" .txt)
-    "$PY" script2squirrel.py "$f" "$tmp/py/$n.nut" --report "$tmp/py/$n.report.json" > "$tmp/py/$n.stdout"
-    "$NATIVE" "$f" "$tmp/native/$n.nut" --report "$tmp/native/$n.report.json" > "$tmp/native/$n.stdout"
-    for s in nut report.json stdout; do
-        if ! diff -q "$tmp/py/$n.$s" "$tmp/native/$n.$s" >/dev/null; then
-            echo "PARITY FAIL $n.$s"; diff "$tmp/py/$n.$s" "$tmp/native/$n.$s" | head -10; fail=1
-        fi
+    for mode in "" "--optimize"; do
+        tag="$n${mode:+_opt}"
+        "$PY" script2squirrel.py "$f" "$tmp/py/$tag.nut" --report "$tmp/py/$tag.report.json" $mode > "$tmp/py/$tag.stdout"
+        "$NATIVE" "$f" "$tmp/native/$tag.nut" --report "$tmp/native/$tag.report.json" $mode > "$tmp/native/$tag.stdout"
+        for s in nut report.json stdout; do
+            if ! diff -q "$tmp/py/$tag.$s" "$tmp/native/$tag.$s" >/dev/null; then
+                echo "PARITY FAIL $tag.$s"; diff "$tmp/py/$tag.$s" "$tmp/native/$tag.$s" | head -10; fail=1
+            fi
+        done
     done
 done
 

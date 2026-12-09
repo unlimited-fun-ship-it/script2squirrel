@@ -51,8 +51,9 @@ with native platform backends — no GTK/Qt/.NET/Python/browser/runtime to insta
 ![Windows GUI](docs/gui-windows.png)
 
 GUI features: input/output browse (or native path fields), `// file:line` comments option,
-strict flag, Convert, Save report, Open output folder, conversion stats and the unmapped-item
-list. The GUI uses the same conversion core as the CLI (identical output).
+strict flag, **Optimize output** option, Convert, Save report, Open output folder, conversion
+stats (including optimization counters) and the unmapped-item list. The GUI uses the same
+conversion core as the CLI (identical output).
 
 ```sh
 # Linux: run the GUI (no arguments)
@@ -98,6 +99,7 @@ script2squirrel campaign_script.txt campaign_script.nut --report conversion.json
 script2squirrel campaign_script.txt --check             # parse + coverage stats only
 script2squirrel campaign_script.txt out.nut --strict    # exit 2 if anything is unmapped
 script2squirrel campaign_script.txt out.nut --source-lines  # // file:line comments
+script2squirrel campaign_script.txt out.nut --optimize  # optional output optimization pass
 ```
 
 (The Python reference works the same way: `python3 script2squirrel.py ...`.)
@@ -140,6 +142,22 @@ importable by the host). The generated module starts with:
 local CS = import("campaign_script_compat.nut");
 ```
 
+## Optional optimization pass (`--optimize`, GUI: "Optimize output")
+
+Off by default. When enabled, the generated Squirrel is optimized conservatively before it is
+written (the conversion report records how many items were changed):
+
+- **dead statements removed** — anything directly after `terminate_monitor`,
+  `terminate_script`, `return` or `break` in the same block can never execute;
+- **empty monitors removed** — a monitor whose body is empty has no observable effect;
+- **constant `if`/`if_not` blocks inlined/dropped** — an `if` with no conditions is always true
+  (its body is inlined); an `if_not` with no conditions is always false (dropped);
+- **redundant trailing `return` removed** from monitor bodies.
+
+The report gains an `"optimizations"` block with `dead_statements`, `empty_monitors`,
+`constant_ifs` and `trailing_returns` counters. Optimization is purely a source/AST pass: it
+never changes counters, monitor registration semantics that matter, or command order.
+
 ## What is preserved
 
 - `script` / `end_script`, comments (input comments are dropped; the report
@@ -180,9 +198,9 @@ python3 script2squirrel.py campaign_script.txt out.nut --source-lines  # // file
 ```
 
 `conversion.json` lists every unmapped condition/command with its source line, plus
-monitor/condition/command counts, inlined `include_script` files and output counts, so
-nothing is hidden. `--strict` turns any unmapped item into a non-zero exit code (2), and
-`--check` reports stats without writing output.
+monitor/condition/command counts, optimization counters (when `--optimize` is used), inlined
+`include_script` files and output counts, so nothing is hidden. `--strict` turns any unmapped
+item into a non-zero exit code (2), and `--check` reports stats without writing output.
 
 ## Tests
 

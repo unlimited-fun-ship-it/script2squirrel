@@ -19,6 +19,7 @@ int main(int argc, char** argv) {
     bool strict = false;
     bool check = false;
     bool source_lines = false;
+    bool optimize = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -36,6 +37,10 @@ int main(int argc, char** argv) {
         }
         if (arg == "--source-lines") {
             source_lines = true;
+            continue;
+        }
+        if (arg == "--optimize") {
+            optimize = true;
             continue;
         }
         if (arg == "--report") {
@@ -70,16 +75,22 @@ int main(int argc, char** argv) {
     try {
         Report report;
         if (check) {
-            report = analyze(*input);
+            report = analyze(*input, optimize);
         }
         else {
-            report = convert(*input, *output, report_path, source_lines);
+            report = convert(*input, *output, report_path, source_lines, optimize);
         }
         std::cout << (check ? "checked " : "converted ") << report.source_lines
                   << " source lines -> " << report.output_lines << " Squirrel lines\n";
         std::cout << "monitors: " << report.monitors << ", conditions: " << report.conditions
                   << ", commands: " << report.commands << ", unmapped: " << report.unsupported.size()
                   << "\n";
+        if (optimize) {
+            std::cout << "optimized: dead statements " << report.optimizations.dead_statements
+                      << ", empty monitors " << report.optimizations.empty_monitors
+                      << ", constant ifs " << report.optimizations.constant_ifs
+                      << ", trailing returns " << report.optimizations.trailing_returns << "\n";
+        }
         if (!report.included.empty()) {
             std::cout << "included: ";
             for (size_t i = 0; i < report.included.size(); ++i) {

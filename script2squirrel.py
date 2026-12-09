@@ -303,6 +303,61 @@ def parse_file(path: str) -> tuple[Block, list[Line], list[str]]:
 
 
 # ---------------------------------------------------------------------------
+# Optional optimization pass (AST-level, semantics-preserving)
+# ---------------------------------------------------------------------------
+
+def _is_terminal_command(cmd: "Command") -> bool:
+    return cmd.name.lower() in ("terminate_monitor", "terminate_script", "break", "return")
+
+
+def optimize_block(block: Block, stats: dict) -> None:
+    """Small, conservative optimizations for generated scripts.
+
+    - drop statements that directly follow terminate_monitor / terminate_script /
+      return / break in the same block (they can never execute);
+    - remove monitors whose body became empty (they have no observable effect);
+    - inline an if/if_not with no conditions (always true / always false);
+    - drop a redundant trailing bare `return` in a monitor body.
+    """
+    kept = []
+    terminated = False
+    for node in block.commands:
+        if terminated:
+            stats["dead_statements"] += 1
+            continue
+        if isinstance(node, Command):
+            kept.append(node)
+            if _is_terminal_command(node):
+                terminated = True
+            continue
+        assert isinstance(node, Block)
+        optimize_block(node, stats)
+        if node.kind == "monitor" and not node.commands:
+            stats["empty_monitors"] += 1
+            continue
+        if node.kind == "if" and not node.conditions:
+            stats["constant_ifs"] += 1
+            if node.negated:
+                continue  # if_not with no conditions is always false
+            for sub in node.commands:
+                kept.append(sub)
+            if node.commands and isinstance(node.commands[-1], Command) and _is_terminal_command(node.commands[-1]):
+                terminated = True
+            continue
+        kept.append(node)
+    block.commands = kept
+    if block.kind == "monitor" and block.commands:
+        last = block.commands[-1]
+        if isinstance(last, Command) and last.name.lower() == "return":
+            block.commands.pop()
+            stats["trailing_returns"] += 1
+
+
+def new_optimization_stats() -> dict:
+    return {"dead_statements": 0, "empty_monitors": 0, "constant_ifs": 0, "trailing_returns": 0}
+
+
+# ---------------------------------------------------------------------------
 # Emission
 # ---------------------------------------------------------------------------
 
@@ -580,8 +635,12 @@ class Emitter:
         return "\n".join(self.out) + "\n"
 
 
-def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines: bool = False) -> dict:
+def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines: bool = False,
+            optimize: bool = False) -> dict:
     root, lines, included = parse_file(src)
+    stats = new_optimization_stats()
+    if optimize:
+        optimize_block(root, stats)
     emitter = Emitter(src, source_lines=source_lines)
     text = emitter.emit_file(root)
     with open(dst, "w", encoding="utf-8") as fh:
@@ -594,6 +653,7 @@ def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines:
         "monitors": emitter.monitor_count,
         "conditions": emitter.condition_count,
         "commands": emitter.command_count,
+        "optimizations": stats,
         "included": included,
         "unsupported": emitter.report,
         "unmapped_count": len(emitter.report),
@@ -604,8 +664,11 @@ def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines:
     return report
 
 
-def analyze(src: str) -> dict:
+def analyze(src: str, optimize: bool = False) -> dict:
     root, lines, included = parse_file(src)
+    stats = new_optimization_stats()
+    if optimize:
+        optimize_block(root, stats)
     emitter = Emitter(src)
     text = emitter.emit_file(root)
     return {
@@ -615,6 +678,7 @@ def analyze(src: str) -> dict:
         "monitors": emitter.monitor_count,
         "conditions": emitter.condition_count,
         "commands": emitter.command_count,
+        "optimizations": stats,
         "included": included,
         "unsupported": emitter.report,
         "unmapped_count": len(emitter.report),
@@ -629,15 +693,17 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--strict", action="store_true", help="exit non-zero if anything is unmapped")
     ap.add_argument("--check", action="store_true", help="parse and report only; do not write output")
     ap.add_argument("--source-lines", action="store_true", help="emit // file:line comments for each element")
+    ap.add_argument("--optimize", action="store_true", help="run the optional output optimization pass")
     args = ap.parse_args(argv)
     if not args.check and not args.output:
         print("script2squirrel: output path is required unless --check is used", file=sys.stderr)
         return 1
     try:
         if args.check:
-            report = analyze(args.input)
+            report = analyze(args.input, optimize=args.optimize)
         else:
-            report = convert(args.input, args.output, args.report, source_lines=args.source_lines)
+            report = convert(args.input, args.output, args.report, source_lines=args.source_lines,
+                             optimize=args.optimize)
     except (ParseError, OSError) as exc:
         print(f"script2squirrel: {exc}", file=sys.stderr)
         return 1
@@ -645,6 +711,10 @@ def main(argv: list[str]) -> int:
           f"{report['output_lines']} Squirrel lines")
     print(f"monitors: {report['monitors']}, conditions: {report['conditions']}, commands: {report['commands']}, "
           f"unmapped: {report['unmapped_count']}")
+    if args.optimize:
+        opt = report["optimizations"]
+        print(f"optimized: dead statements {opt['dead_statements']}, empty monitors {opt['empty_monitors']}, "
+              f"constant ifs {opt['constant_ifs']}, trailing returns {opt['trailing_returns']}")
     if report["included"]:
         print("included: " + ", ".join(report["included"]))
     for item in report["unsupported"]:

@@ -576,6 +576,72 @@ static ParsedFile parse_file(const fs::path& path) {
 }
 
 // ---------------------------------------------------------------------------
+// Optional optimization pass (AST-level, semantics-preserving)
+// ---------------------------------------------------------------------------
+
+struct OptimizeStats {
+    int dead_statements = 0;
+    int empty_monitors = 0;
+    int constant_ifs = 0;
+    int trailing_returns = 0;
+};
+
+static bool is_terminal_command(const Command& cmd) {
+    const std::string name = lower_ascii(cmd.name);
+    return name == "terminate_monitor" || name == "terminate_script" || name == "break" || name == "return";
+}
+
+static void optimize_block(Block& block, OptimizeStats& stats) {
+    std::vector<Node> kept;
+    kept.reserve(block.commands.size());
+    bool terminated = false;
+    for (Node& node : block.commands) {
+        if (terminated) {
+            ++stats.dead_statements;
+            continue;
+        }
+        if (node.kind == Node::Kind::Command) {
+            kept.push_back(std::move(node));
+            if (is_terminal_command(kept.back().command)) {
+                terminated = true;
+            }
+            continue;
+        }
+        Block& child = *node.block;
+        optimize_block(child, stats);
+        if (child.kind == "monitor" && child.commands.empty()) {
+            ++stats.empty_monitors;
+            continue;
+        }
+        if (child.kind == "if" && child.conditions.empty()) {
+            ++stats.constant_ifs;
+            if (child.negated) {
+                continue; // if_not with no conditions is always false
+            }
+            for (Node& sub : child.commands) {
+                kept.push_back(std::move(sub));
+            }
+            if (!child.commands.empty()) {
+                const Node& last = child.commands.back();
+                if (last.kind == Node::Kind::Command && is_terminal_command(last.command)) {
+                    terminated = true;
+                }
+            }
+            continue;
+        }
+        kept.push_back(std::move(node));
+    }
+    block.commands = std::move(kept);
+    if (block.kind == "monitor" && !block.commands.empty()) {
+        const Node& last = block.commands.back();
+        if (last.kind == Node::Kind::Command && lower_ascii(last.command.name) == "return") {
+            block.commands.pop_back();
+            ++stats.trailing_returns;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Emitter
 // ---------------------------------------------------------------------------
 
@@ -1025,6 +1091,7 @@ private:
 // ---------------------------------------------------------------------------
 
 struct Report {
+    OptimizeStats optimizations;
     std::string source;
     std::optional<std::string> output;
     int source_lines = 0;
@@ -1047,6 +1114,12 @@ static std::string report_to_json(const Report& report) {
     out += " \"monitors\": " + std::to_string(report.monitors) + ",\n";
     out += " \"conditions\": " + std::to_string(report.conditions) + ",\n";
     out += " \"commands\": " + std::to_string(report.commands) + ",\n";
+    out += " \"optimizations\": {\n";
+    out += "  \"dead_statements\": " + std::to_string(report.optimizations.dead_statements) + ",\n";
+    out += "  \"empty_monitors\": " + std::to_string(report.optimizations.empty_monitors) + ",\n";
+    out += "  \"constant_ifs\": " + std::to_string(report.optimizations.constant_ifs) + ",\n";
+    out += "  \"trailing_returns\": " + std::to_string(report.optimizations.trailing_returns) + "\n";
+    out += " },\n";
     if (report.included.empty()) {
         out += " \"included\": [],\n";
     }
@@ -1095,8 +1168,12 @@ static Report build_report(const fs::path& src, const std::optional<fs::path>& d
 }
 
 static Report convert(const fs::path& src, const fs::path& dst, const std::optional<fs::path>& report_json,
-                      bool source_lines) {
+                      bool source_lines, bool optimize) {
     ParsedFile parsed = parse_file(src);
+    OptimizeStats optimize_stats;
+    if (optimize) {
+        optimize_block(*parsed.root, optimize_stats);
+    }
     std::ofstream out(dst, std::ios::binary);
     if (!out) {
         throw std::runtime_error("cannot write " + dst.string());
@@ -1105,6 +1182,7 @@ static Report convert(const fs::path& src, const fs::path& dst, const std::optio
     emitter.emit_file(parsed.root);
     out.flush();
     Report report = build_report(src, dst, parsed, emitter, emitter.output_lines());
+    report.optimizations = optimize_stats;
     if (report_json.has_value()) {
         std::ofstream out(*report_json, std::ios::binary);
         if (!out) {
@@ -1123,12 +1201,18 @@ protected:
 };
 } // namespace
 
-[[maybe_unused]] static Report analyze(const fs::path& src) {
+[[maybe_unused]] static Report analyze(const fs::path& src, bool optimize) {
     ParsedFile parsed = parse_file(src);
+    OptimizeStats optimize_stats;
+    if (optimize) {
+        optimize_block(*parsed.root, optimize_stats);
+    }
     NullBuffer null_buffer;
     std::ostream null_stream(&null_buffer);
     Emitter emitter(src.string(), false, null_stream);
     emitter.emit_file(parsed.root);
-    return build_report(src, std::nullopt, parsed, emitter, emitter.output_lines());
+    Report report = build_report(src, std::nullopt, parsed, emitter, emitter.output_lines());
+    report.optimizations = optimize_stats;
+    return report;
 }
 

@@ -75,6 +75,27 @@ for name, needles, min_unsupported in CASES:
         print(f'FAIL {name}: output does not return a module table'); failures += 1
     print(('ok  ' if failures == 0 else 'FAIL') + f' {name} -> {out.name}')
 
+# --optimize: dead code after terminate/return is removed, empty monitors dropped,
+# and the optimization stats are reported.
+r = subprocess.run([sys.executable, str(TOOL), str(HERE / 'sample_optimize.txt'),
+                    str(HERE / 'sample_optimize.nut'), '--report', str(HERE / 'sample_optimize.report.json'),
+                    '--optimize'], capture_output=True, text=True)
+if r.returncode != 0:
+    print(f'FAIL optimize: converter failed: {r.stderr}'); failures += 1
+else:
+    opt_text = (HERE / 'sample_optimize.nut').read_text()
+    opt_report = json.loads((HERE / 'sample_optimize.report.json').read_text())
+    for gone in ('unreachable_after_terminate', 'unreachable_after_return'):
+        if gone in opt_text:
+            print(f'FAIL optimize: dead statement survived: {gone}'); failures += 1
+    stats = opt_report.get('optimizations', {})
+    if stats.get('dead_statements', 0) < 3 or stats.get('empty_monitors', 0) < 1 or stats.get('trailing_returns', 0) < 2:
+        print(f'FAIL optimize: unexpected stats {stats}'); failures += 1
+    if 'optimized:' not in r.stdout:
+        print('FAIL optimize: stdout does not report optimizations'); failures += 1
+    if not failures:
+        print('ok   --optimize removes dead code and reports stats')
+
 # include_script: report must list the included file and its contents must be inlined.
 report = json.loads((HERE / 'sample_constructs.report.json').read_text())
 if report.get('included') != ['sample_included.txt']:

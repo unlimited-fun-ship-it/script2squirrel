@@ -1,0 +1,24 @@
+script
+declare_counter TestCounter
+
+monitor_event FactionTurnStart FactionType romans_julii
+    script_log before_terminate
+    terminate_monitor
+    script_log unreachable_after_terminate
+    inc_counter TestCounter 1
+end_monitor
+
+monitor_event FactionTurnStart FactionType romans_julii
+end_monitor
+
+monitor_event FactionTurnStart FactionType romans_julii
+    script_log keep_me
+    return
+    script_log unreachable_after_return
+end_monitor
+
+monitor_event FactionTurnStart FactionType romans_julii
+    script_log tail
+    return
+end_monitor
+end_script
