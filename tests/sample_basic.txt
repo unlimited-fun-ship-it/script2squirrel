@@ -1,0 +1,25 @@
+; sample: basic campaign script exercising the common constructs
+script
+
+declare_counter MyCounter
+
+monitor_event FactionTurnStart FactionType romans_julii
+    ; comment inside a monitor is preserved in the report only
+    and I_CompareCounter MyCounter = 0
+    inc_counter MyCounter 1
+    console_command add_money 500
+    historic_event MY_EVENT
+end_monitor
+
+monitor_event FactionTurnStart FactionType romans_julii
+    and I_CompareCounter MyCounter >= 2
+    if I_CompareCounter MyCounter > 3
+        console_command add_money 100
+    end_if
+    while I_CompareCounter MyCounter < 5
+        inc_counter MyCounter 1
+    end_while
+    terminate_monitor
+end_monitor
+
+end_script

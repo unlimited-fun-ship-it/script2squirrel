@@ -1,0 +1,5 @@
+# generated test artifacts
+tests/*.nut
+tests/*.report.json
+tests/real/
+__pycache__/

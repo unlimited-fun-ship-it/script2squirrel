@@ -1,0 +1,24 @@
+; sample: blocks, unknown condition/command fallbacks, negation and if_not
+script
+declare_counter Threshold
+
+monitor_event CharacterTurnStart FactionType carthage
+    and not I_CompareCounter Threshold > 1
+    spawn_army
+    {
+        faction carthage
+        character Hannibal
+        unit carthaginian infantry
+    }
+    end
+    console_command add_money 250
+    mystery_command with some args
+end_monitor
+
+monitor_conditions I_CompareCounter Threshold = 0
+    if_not I_CompareCounter Threshold = 1
+        set_counter Threshold 1
+    end_if
+end_monitor
+
+end_script

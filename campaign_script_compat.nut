@@ -1,0 +1,166 @@
+// campaign_script_compat.nut
+// Runtime bridge used by scripts generated with script2squirrel.
+//
+// It keeps generated scripts portable: all engine access goes through this one
+// table. Replace the TODO bodies with your host API (M2EX EOP, a future REX
+// script VM, or a standalone harness) without touching generated scripts.
+//
+// Conventions:
+//  - every condition helper returns a bool and receives the trigger context
+//    (`ctx`, host-defined; may be a table of exported event fields).
+//  - command helpers may be no-ops in hosts that do not implement that command;
+//    they log instead of failing so one missing feature cannot kill the script.
+//  - consoleCommand() routes through the host console. M2EX supplies
+//    M2TWEOP.callConsole(command, args); other hosts can set CS.consoleHandler.
+
+local M = {};
+
+// ---- host hooks -----------------------------------------------------------
+// M2EX: callConsole(cmd, args) exists. Hosts without a console can override
+// consoleHandler with function(line) { ... }.
+M.consoleHandler = null;
+
+local function log(msg) {
+    if (M.logHandler != null) { M.logHandler(msg); return; }
+    try { M2TWEOP.callConsole("log", msg); } catch (e) { print("[script2squirrel] " + msg + "\n"); }
+}
+
+M.setLogHandler = function(fn) { M.logHandler = fn; };
+M.setConsoleHandler = function(fn) { M.consoleHandler = fn; };
+M.log = log;
+
+// ---- counters -------------------------------------------------------------
+local counters = {};
+local persistentCounters = {};
+
+M.declareCounter = function(name) {
+    if (!(name in counters)) counters[name] <- 0;
+};
+M.declareCounterPersistent = function(name) {
+    M.declareCounter(name);
+    persistentCounters[name] <- true;
+};
+M.getCounter = function(name) {
+    return (name in counters) ? counters[name] : 0;
+};
+M.incCounter = function(name, amount) {
+    M.declareCounter(name);
+    counters[name] = counters[name] + amount;
+};
+M.setCounter = function(name, amount) {
+    counters[name] = amount;
+};
+M.compareCounter = function(name, op, value) {
+    local a = M.getCounter(name);
+    switch (op) {
+        case "==": return a == value;
+        case "!=": return a != value;
+        case "<":  return a < value;
+        case "<=": return a <= value;
+        case ">":  return a > value;
+        case ">=": return a >= value;
+    }
+    log("compareCounter: bad operator " + op);
+    return false;
+};
+
+// ---- conditions -----------------------------------------------------------
+M.factionType = function(ctx) {
+    if (ctx != null && typeof ctx == "table" && "factionType" in ctx) return ctx.factionType;
+    log("factionType: host context does not export factionType");
+    return "";
+};
+
+M.trait = function(ctx, name, op, value) {
+    if (M.traitHandler != null) return M.traitHandler(ctx, name, op, value);
+    log("trait: no traitHandler registered for " + name);
+    return false;
+};
+
+M.condition = function(ctx, text) {
+    if (M.conditionHandler != null) return M.conditionHandler(ctx, text);
+    log("unmapped condition (treated as false): " + text);
+    return false;
+};
+
+// Kept for compatibility with earlier generated scripts.
+M.unsupportedCondition = function(ctx, text) {
+    log("unsupported condition (treated as false): " + text);
+    return false;
+};
+
+M.compareTurn = function(ctx, op, value) {
+    if (M.turnHandler != null) return M.turnHandler(ctx, op, value);
+    log("compareTurn: no turnHandler registered");
+    return false;
+};
+M.compareYear = function(ctx, op, value) {
+    if (M.yearHandler != null) return M.yearHandler(ctx, op, value);
+    log("compareYear: no yearHandler registered");
+    return false;
+};
+M.compareEventCounter = function(ctx, name, op, value) {
+    if (M.eventCounterHandler != null) return M.eventCounterHandler(ctx, name, op, value);
+    log("compareEventCounter: no eventCounterHandler registered: " + name);
+    return false;
+};
+M.settlementIs = function(ctx, name) {
+    if (M.settlementHandler != null) return M.settlementHandler(ctx, name);
+    log("settlementIs: no settlementHandler registered: " + name);
+    return false;
+};
+M.buildingIs = function(ctx, name) {
+    if (M.buildingHandler != null) return M.buildingHandler(ctx, name);
+    log("buildingIs: no buildingHandler registered: " + name);
+    return false;
+};
+M.factionIsAlive = function(ctx, name) {
+    if (M.factionAliveHandler != null) return M.factionAliveHandler(ctx, name);
+    log("factionIsAlive: no factionAliveHandler registered: " + name);
+    return false;
+};
+
+// ---- commands -------------------------------------------------------------
+M.consoleCommand = function(line) {
+    if (M.consoleHandler != null) { M.consoleHandler(line); return; }
+    try {
+        // M2EX EOP exposes callConsole(command, args); pass the whole line as command.
+        M2TWEOP.callConsole(line, "");
+    } catch (e) {
+        log("consoleCommand (no host console): " + line);
+    }
+};
+
+M.command = function(line) {
+    log("unsupported command (not executed): " + line);
+};
+
+M.commandBlock = function(name, fields) {
+    log("unsupported block command (not executed): " + name);
+};
+
+M.historicEvent = function(id) {
+    if (M.historicEventHandler != null) { M.historicEventHandler(id); return; }
+    log("historicEvent: no historicEventHandler registered: " + id);
+};
+
+M.waitMonitors = function() {
+    if (M.waitMonitorsHandler != null) M.waitMonitorsHandler();
+};
+
+M.terminate = function() {
+    if (M.terminateHandler != null) M.terminateHandler();
+};
+
+// ---- event/tick registration ---------------------------------------------
+// Hosts that own the event loop register the callbacks here once.
+M.onEvent = function(name, fn) {
+    if (M.eventRegistrar != null) { M.eventRegistrar(name, fn); return; }
+    log("onEvent: no eventRegistrar registered for " + name + " (script not active)");
+};
+M.onConditions = function(fn) {
+    if (M.tickRegistrar != null) { M.tickRegistrar(fn); return; }
+    log("onConditions: no tickRegistrar registered (script not active)");
+};
+
+return M;
