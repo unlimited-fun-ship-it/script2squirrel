@@ -466,6 +466,146 @@ def apply_optimizations(root: Block, stats: dict, level: int) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Monitor-template/factoring analysis (report only; does not modify output)
+# ---------------------------------------------------------------------------
+
+_ATOM_RE = re.compile(r"[A-Za-z0-9_]+")
+
+
+def _component_shape(text: str, keep_first_atom: bool):
+    """Split a text into literal separators and atom placeholders.
+
+    Returns (shape_string, slots) where each slot is (start, end, value) in `text`.
+    With keep_first_atom the first atom stays literal (condition head / command name).
+    """
+    atoms = list(_ATOM_RE.finditer(text))
+    shape = []
+    slots = []
+    pos = 0
+    for idx, atom in enumerate(atoms):
+        shape.append(text[pos:atom.start()])
+        if keep_first_atom and idx == 0:
+            shape.append(atom.group(0))
+        else:
+            shape.append("#")
+            slots.append((atom.start(), atom.end(), atom.group(0)))
+        pos = atom.end()
+    shape.append(text[pos:])
+    return "".join(shape), slots
+
+
+def _monitor_lines(mon: "Block"):
+    """Return (kind, lines) for a monitor with only plain commands, or None."""
+    if not mon.header and mon.line.text.lower().startswith("monitor_conditions"):
+        first = "monitor_conditions"
+    elif mon.header:
+        first = "monitor_event " + mon.header
+    else:
+        return None
+    condition_lines = [c.text for c in mon.conditions]
+    command_lines = []
+    for node in mon.commands:
+        if not isinstance(node, Command) or node.block:
+            return None
+        command_lines.append(node.line.text)
+    return first, condition_lines, command_lines
+
+
+def suggest_factoring(root: "Block") -> list[dict]:
+    groups: list[dict] = []
+
+    def walk(block: "Block"):
+        monitors = []
+        for node in block.commands:
+            if isinstance(node, Block):
+                walk(node)
+                if node.kind == "monitor":
+                    info = _monitor_lines(node)
+                    if info is not None:
+                        monitors.append((node, info))
+        shapes: dict[tuple, list] = {}
+        order = []
+        for mon, (first, cond_lines, command_lines) in monitors:
+            lines = [first] + cond_lines + command_lines
+            shape = []
+            slots = []  # (line_index, start, end) parallel to values
+            values = []
+            # Line 0: fixed event/monitor_conditions token.
+            shape.append("E:" + first)
+            for i in range(1, len(lines)):
+                text = lines[i]
+                is_condition = i <= len(cond_lines)
+                keep_first = True  # condition head / command name
+                sshape, found = _component_shape(text, keep_first_atom=keep_first)
+                # Command lines: the first atom is the command name (fixed), rest vary.
+                # Condition lines: the first atom is the condition head (fixed), rest vary.
+                shape.append("C:" + sshape if is_condition else "M:" + sshape)
+                for start, end, value in found:
+                    slots.append((i, start, end))
+                    values.append(value)
+            key = tuple(shape)
+            if key not in shapes:
+                shapes[key] = []
+                order.append(key)
+            shapes[key].append({"mon": mon, "lines": lines, "slots": slots, "values": values,
+                                "cond_count": len(cond_lines)})
+        for key in order:
+            entries = shapes[key]
+            if len(entries) < 2:
+                continue
+            slot_count = len(entries[0]["values"])
+            if slot_count == 0:
+                continue
+            varying = [i for i in range(slot_count) if any(e["values"][i] != entries[0]["values"][i] for e in entries)]
+            if not varying or len(varying) > 8:
+                continue
+            params = []
+            param_names = {}
+            seen_vectors = {}
+            for slot_index in varying:
+                vector = tuple(e["values"][slot_index] for e in entries)
+                if vector not in seen_vectors:
+                    name = f"p{len(params)}"
+                    seen_vectors[vector] = name
+                    params.append({"name": name, "values": list(vector)})
+                param_names[slot_index] = seen_vectors[vector]
+            first_entry = entries[0]
+            template_lines = list(first_entry["lines"])
+            # Replace varying spans with {pN}, from the end so offsets stay valid.
+            for line_index, start, end in sorted(first_entry["slots"], key=lambda x: (x[0], -x[1])):
+                global_slot = first_entry["slots"].index((line_index, start, end))
+                if global_slot in param_names:
+                    line = template_lines[line_index]
+                    template_lines[line_index] = line[:start] + "{" + param_names[global_slot] + "}" + line[end:]
+            groups.append({
+                "event": entries[0]["mon"].header or "monitor_conditions",
+                "monitor_lines": [e["mon"].line.number for e in entries],
+                "monitor_count": len(entries),
+                "parameters": params,
+                "template": template_lines,
+            })
+
+    walk(root)
+    return groups
+
+
+def format_factoring(groups: list[dict]) -> str:
+    if not groups:
+        return "factoring: no parameterizable monitor groups found"
+    out = [f"factoring: {len(groups)} candidate group(s); {sum(g['monitor_count'] for g in groups)} monitors"]
+    for i, group in enumerate(groups, 1):
+        out.append(f"  group {i}: {group['event']}, {group['monitor_count']} monitors "
+                   f"(lines {', '.join(str(n) for n in group['monitor_lines'])}), "
+                   f"{len(group['parameters'])} parameter(s)")
+        for param in group["parameters"]:
+            out.append(f"    {param['name']} = {', '.join(param['values'])}")
+        out.append("    template:")
+        for line in group["template"]:
+            out.append("      " + line)
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
 # Emission
 # ---------------------------------------------------------------------------
 
@@ -800,6 +940,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--check", action="store_true", help="parse and report only; do not write output")
     ap.add_argument("--source-lines", action="store_true", help="emit // file:line comments for each element")
     ap.add_argument("--optimize", action="store_true", help="run the optional output optimization pass")
+    ap.add_argument("--suggest-factoring", action="store_true",
+                    help="analyze monitors that differ only in parameter-like tokens and print a helper template")
     ap.add_argument("--aggressive", action="store_true",
                     help="aggressive optimization (implies --optimize): drop unused counters and merge duplicate monitors")
     args = ap.parse_args(argv)
@@ -827,6 +969,13 @@ def main(argv: list[str]) -> int:
             print(f"aggressive: unused counters {opt['unused_counters']}, merged monitors {opt['merged_monitors']}")
     if report["included"]:
         print("included: " + ", ".join(report["included"]))
+    if args.suggest_factoring:
+        try:
+            root, _lines, _included = parse_file(args.input)
+            print(format_factoring(suggest_factoring(root)))
+        except (ParseError, OSError) as exc:
+            print(f"script2squirrel: factoring analysis failed: {exc}", file=sys.stderr)
+            return 1
     for item in report["unsupported"]:
         print(f"  line {item['line']}: {item['reason']}: {item['text']}")
     if args.strict and report["unmapped_count"]:

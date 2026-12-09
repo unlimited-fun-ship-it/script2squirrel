@@ -403,6 +403,8 @@ struct AppState {
     bool strict = false;
     bool optimize = false;
     bool aggressive = false;
+    bool suggest_factor = false;
+    std::string factoring_text;
     std::string status = "Choose a campaign_script.txt (or drag one onto the window).";
     bool status_error = false;
     bool has_report = false;
@@ -435,6 +437,15 @@ static void do_convert(AppState& app) {
                              app.optimize, app.aggressive);
         app.report_json = report_to_json(app.report);
         app.has_report = true;
+        app.factoring_text.clear();
+        if (app.suggest_factor) {
+            try {
+                app.factoring_text = format_factoring(suggest_factoring_file(fs::path(app.input_path)));
+            }
+            catch (const std::exception& exc) {
+                app.factoring_text = std::string("factoring analysis failed: ") + exc.what();
+            }
+        }
         char buffer[512];
         std::snprintf(buffer, sizeof(buffer),
                       "Converted %d source lines -> %d Squirrel lines. monitors: %d, conditions: %d, commands: %d, unmapped: %d%s",
@@ -499,6 +510,8 @@ static void draw_ui(AppState& app) {
     ImGui::Checkbox("Optimize output", &app.optimize);
     ImGui::SameLine(0, 24);
     ImGui::Checkbox("Aggressive (unused counters / duplicate monitors)", &app.aggressive);
+    ImGui::SameLine(0, 24);
+    ImGui::Checkbox("Suggest monitor factories", &app.suggest_factor);
 
     if (ImGui::Button("Convert", ImVec2(160, 0))) {
         do_convert(app);
@@ -544,11 +557,18 @@ static void draw_ui(AppState& app) {
             }
             ImGui::Text("Included: %s", included.c_str());
         }
-        if (!app.report.unsupported.empty()) {
-            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "Unmapped items:");
+        if (!app.report.unsupported.empty() || !app.factoring_text.empty()) {
             ImGui::BeginChild("report", ImVec2(0, 0), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
-            for (const ReportItem& item : app.report.unsupported) {
-                ImGui::Text("line %d: %s: %s", item.line, item.reason.c_str(), item.text.c_str());
+            if (!app.report.unsupported.empty()) {
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "Unmapped items:");
+                for (const ReportItem& item : app.report.unsupported) {
+                    ImGui::Text("line %d: %s: %s", item.line, item.reason.c_str(), item.text.c_str());
+                }
+            }
+            if (!app.factoring_text.empty()) {
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(0.55f, 0.80f, 1.0f, 1.0f), "Monitor factory candidates:");
+                ImGui::TextUnformatted(app.factoring_text.c_str());
             }
             ImGui::EndChild();
         }

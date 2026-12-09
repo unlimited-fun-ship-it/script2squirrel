@@ -1,0 +1,17 @@
+script
+monitor_event FactionTurnStart FactionType romans_julii
+    console_command "add_money romans_julii, 1000"
+end_monitor
+
+monitor_event FactionTurnStart FactionType romans_scipii
+    console_command "add_money romans_scipii, 1000"
+end_monitor
+
+monitor_event FactionTurnStart FactionType macedon
+    console_command "add_money macedon, 1000"
+end_monitor
+
+monitor_event CharacterTurnStart FactionType romans_julii
+    console_command "add_money romans_julii, 500"
+end_monitor
+end_script

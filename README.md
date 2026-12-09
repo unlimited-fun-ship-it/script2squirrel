@@ -101,6 +101,7 @@ script2squirrel campaign_script.txt out.nut --strict    # exit 2 if anything is 
 script2squirrel campaign_script.txt out.nut --source-lines  # // file:line comments
 script2squirrel campaign_script.txt out.nut --optimize    # optional safe optimization pass
 script2squirrel campaign_script.txt out.nut --aggressive  # aggressive (implies --optimize)
+script2squirrel campaign_script.txt out.nut --suggest-factoring  # detect parameterizable monitors
 ```
 
 (The Python reference works the same way: `python3 script2squirrel.py ...`.)
@@ -174,6 +175,31 @@ The report gains an `"optimizations"` block with `dead_statements`, `empty_monit
 `constant_ifs`, `trailing_returns`, `unused_counters` and `merged_monitors` counters. All
 optimization is an AST pass: no command reordering beyond the documented monitor merge, and
 safe level never changes counters.
+
+## Monitor factory suggestions (`--suggest-factoring`, GUI: "Suggest monitor factories")
+
+Analysis-only pass (it does **not** modify the generated Squirrel yet). It finds groups of
+monitors in the same scope that have the same event header and command/condition structure and
+differ only in identifier/number atoms — i.e. the difference could be lifted into a Squirrel
+helper function. Co-varying slots (e.g. the same faction appearing in a condition and in a
+`console_command`) are merged into a single parameter.
+
+Example output:
+
+```
+factoring: 1 candidate group(s); 3 monitors
+  group 1: FactionTurnStart, 3 monitors (lines 2, 6, 10), 1 parameter(s)
+    p0 = romans_julii, romans_scipii, macedon
+    template:
+      monitor_event FactionTurnStart
+      FactionType {p0}
+      console_command "add_money {p0}, 1000"
+```
+
+The equivalent future Squirrel factoring would be a helper taking `p0`, instantiated once per
+value. Limitations: plain-command monitor bodies only (no nested `if`/`while`/braced command
+blocks in the body); parameters are printed as a template — automatic helper emission is a
+separate follow-up. The GUI shows the same report under "Monitor factory candidates".
 
 ## What is preserved
 

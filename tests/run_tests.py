@@ -115,6 +115,25 @@ else:
     if not failures:
         print('ok   --aggressive drops unused counters and merges duplicate monitors')
 
+# --suggest-factoring: detects monitors differing only in parameter-like tokens and prints a template.
+r = subprocess.run([sys.executable, str(TOOL), str(HERE / 'sample_factoring.txt'),
+                    str(HERE / 'sample_factoring.nut'), '--suggest-factoring'],
+                   capture_output=True, text=True)
+if r.returncode != 0:
+    print(f'FAIL suggest-factoring: converter failed: {r.stderr}'); failures += 1
+else:
+    out = r.stdout
+    for needle in ('factoring: 1 candidate group(s); 3 monitors',
+                   'p0 = romans_julii, romans_scipii, macedon',
+                   'FactionType {p0}',
+                   'console_command "add_money {p0}, 1000"'):
+        if needle not in out:
+            print(f'FAIL suggest-factoring: missing {needle!r}'); failures += 1
+    if 'ok ' in '' and not failures:
+        pass
+    if not failures:
+        print('ok   --suggest-factoring detects parameterizable monitor group')
+
 # include_script: report must list the included file and its contents must be inlined.
 report = json.loads((HERE / 'sample_constructs.report.json').read_text())
 if report.get('included') != ['sample_included.txt']:

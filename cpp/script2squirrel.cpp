@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
     bool source_lines = false;
     bool optimize = false;
     bool aggressive = false;
+    bool suggest_factoring = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -47,6 +48,10 @@ int main(int argc, char** argv) {
         if (arg == "--aggressive") {
             optimize = true;
             aggressive = true;
+            continue;
+        }
+        if (arg == "--suggest-factoring") {
+            suggest_factoring = true;
             continue;
         }
         if (arg == "--report") {
@@ -110,6 +115,15 @@ int main(int argc, char** argv) {
                 std::cout << report.included[i];
             }
             std::cout << "\n";
+        }
+        if (suggest_factoring) {
+            try {
+                std::cout << format_factoring(suggest_factoring_file(*input)) << "\n";
+            }
+            catch (const std::exception& exc) {
+                std::cerr << "script2squirrel: factoring analysis failed: " << exc.what() << "\n";
+                return 1;
+            }
         }
         for (const ReportItem& item : report.unsupported) {
             std::cout << "  line " << item.line << ": " << item.reason << ": " << item.text << "\n";

@@ -828,6 +828,259 @@ static void apply_optimizations(Block& root, OptimizeStats& stats, int level) {
 }
 
 // ---------------------------------------------------------------------------
+// Monitor-template/factoring analysis (report only; does not modify output)
+// ---------------------------------------------------------------------------
+
+struct FactorParam {
+    std::string name;
+    std::vector<std::string> values;
+};
+
+struct FactorGroup {
+    std::string event_name;
+    std::vector<int> monitor_lines;
+    std::vector<FactorParam> parameters;
+    std::vector<std::string> template_lines;
+};
+
+struct FactorSlot {
+    int line = 0;
+    int start = 0;
+    int end = 0;
+};
+
+struct FactorEntry {
+    const Block* monitor = nullptr;
+    std::vector<std::string> lines;
+    std::vector<FactorSlot> slots;
+    std::vector<std::string> values;
+    int condition_count = 0;
+};
+
+static std::pair<std::string, std::vector<std::pair<int, int>>> component_shape(const std::string& text,
+                                                                               bool keep_first_atom) {
+    static const std::regex atom_re("[A-Za-z0-9_]+");
+    std::string shape;
+    std::vector<std::pair<int, int>> spans;
+    int pos = 0;
+    int idx = 0;
+    for (std::sregex_iterator it(text.begin(), text.end(), atom_re), end; it != end; ++it, ++idx) {
+        const int start = static_cast<int>(it->position());
+        const int finish = start + static_cast<int>(it->length());
+        shape += text.substr(static_cast<size_t>(pos), static_cast<size_t>(start - pos));
+        if (keep_first_atom && idx == 0) {
+            shape += it->str();
+        }
+        else {
+            shape += "#";
+            spans.emplace_back(start, finish);
+        }
+        pos = finish;
+    }
+    shape += text.substr(static_cast<size_t>(pos));
+    return {shape, spans};
+}
+
+static bool monitor_factor_lines(const Block& monitor, FactorEntry& entry) {
+    std::string first;
+    if (!monitor.header.empty()) {
+        first = "monitor_event " + monitor.header;
+    }
+    else if (starts_with_ci(trim(monitor.line.text), "monitor_conditions")) {
+        first = "monitor_conditions";
+    }
+    else {
+        return false;
+    }
+    std::vector<std::string> lines;
+    lines.push_back(first);
+    for (const Condition& condition : monitor.conditions) {
+        lines.push_back(condition.text);
+    }
+    entry.condition_count = static_cast<int>(monitor.conditions.size());
+    for (const Node& node : monitor.commands) {
+        if (node.kind != Node::Kind::Command || !node.command.block.empty()) {
+            return false;
+        }
+        std::string line = node.command.name;
+        if (!node.command.args.empty()) {
+            line += " " + node.command.args;
+        }
+        lines.push_back(line);
+    }
+    entry.monitor = &monitor;
+    entry.lines = std::move(lines);
+    return true;
+}
+
+static void collect_factor_entries(const Block& block, std::vector<FactorEntry>& entries,
+                                   std::vector<std::string>& keys) {
+    for (const Node& node : block.commands) {
+        if (node.kind != Node::Kind::Block) {
+            continue;
+        }
+        collect_factor_entries(*node.block, entries, keys);
+        if (node.block->kind != "monitor") {
+            continue;
+        }
+        FactorEntry entry;
+        if (!monitor_factor_lines(*node.block, entry)) {
+            continue;
+        }
+        std::string shape = "E:" + entry.lines[0];
+        std::vector<FactorSlot> slots;
+        std::vector<std::string> values;
+        for (size_t i = 1; i < entry.lines.size(); ++i) {
+            const bool is_condition = static_cast<int>(i) <= entry.condition_count;
+            auto [component, spans] = component_shape(entry.lines[i], true);
+            shape += "|" + std::string(is_condition ? "C:" : "M:") + component;
+            for (const auto& [start, finish] : spans) {
+                slots.push_back(FactorSlot{static_cast<int>(i), start, finish});
+                values.push_back(entry.lines[i].substr(static_cast<size_t>(start),
+                                                       static_cast<size_t>(finish - start)));
+            }
+        }
+        entry.slots = std::move(slots);
+        entry.values = std::move(values);
+        entries.push_back(std::move(entry));
+        keys.push_back(std::move(shape));
+    }
+}
+
+static std::vector<FactorGroup> suggest_factoring(const Block& root) {
+    std::vector<FactorEntry> entries;
+    std::vector<std::string> keys;
+    collect_factor_entries(root, entries, keys);
+
+    std::map<std::string, std::vector<size_t>> grouped;
+    std::vector<std::string> order;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (grouped.find(keys[i]) == grouped.end()) {
+            order.push_back(keys[i]);
+        }
+        grouped[keys[i]].push_back(i);
+    }
+
+    std::vector<FactorGroup> groups;
+    for (const std::string& key : order) {
+        const std::vector<size_t>& indices = grouped[key];
+        if (indices.size() < 2) {
+            continue;
+        }
+        const FactorEntry& first = entries[indices[0]];
+        const size_t slot_count = first.values.size();
+        if (slot_count == 0) {
+            continue;
+        }
+        std::vector<size_t> varying;
+        for (size_t slot = 0; slot < slot_count; ++slot) {
+            bool differs = false;
+            for (size_t i = 1; i < indices.size(); ++i) {
+                if (entries[indices[i]].values[slot] != first.values[slot]) {
+                    differs = true;
+                    break;
+                }
+            }
+            if (differs) {
+                varying.push_back(slot);
+            }
+        }
+        if (varying.empty() || varying.size() > 8) {
+            continue;
+        }
+        FactorGroup group;
+        group.event_name = first.monitor->header.empty() ? "monitor_conditions" : first.monitor->header;
+        for (size_t i : indices) {
+            group.monitor_lines.push_back(entries[i].monitor->line.number);
+        }
+        std::map<std::vector<std::string>, std::string> seen_vectors;
+        std::map<size_t, std::string> slot_param;
+        for (size_t slot : varying) {
+            std::vector<std::string> vector;
+            for (size_t i : indices) {
+                vector.push_back(entries[i].values[slot]);
+            }
+            auto found = seen_vectors.find(vector);
+            if (found == seen_vectors.end()) {
+                const std::string name = "p" + std::to_string(group.parameters.size());
+                seen_vectors.emplace(vector, name);
+                group.parameters.push_back(FactorParam{name, vector});
+                slot_param[slot] = name;
+            }
+            else {
+                slot_param[slot] = found->second;
+            }
+        }
+        group.template_lines = first.lines;
+        struct Replacement {
+            int line;
+            int start;
+            int end;
+            std::string name;
+        };
+        std::vector<Replacement> replacements;
+        for (size_t slot = 0; slot < first.slots.size(); ++slot) {
+            auto found = slot_param.find(slot);
+            if (found == slot_param.end()) {
+                continue;
+            }
+            replacements.push_back(Replacement{first.slots[slot].line, first.slots[slot].start,
+                                               first.slots[slot].end, found->second});
+        }
+        std::sort(replacements.begin(), replacements.end(), [](const Replacement& a, const Replacement& b) {
+            if (a.line != b.line) return a.line > b.line;
+            return a.start > b.start;
+        });
+        for (const Replacement& replacement : replacements) {
+            std::string& line = group.template_lines[static_cast<size_t>(replacement.line)];
+            line = line.substr(0, static_cast<size_t>(replacement.start)) + "{" + replacement.name + "}" +
+                   line.substr(static_cast<size_t>(replacement.end));
+        }
+        groups.push_back(std::move(group));
+    }
+    return groups;
+}
+
+static std::vector<FactorGroup> suggest_factoring_file(const fs::path& path) {
+    ParsedFile parsed = parse_file(path);
+    return suggest_factoring(*parsed.root);
+}
+
+static std::string format_factoring(const std::vector<FactorGroup>& groups) {
+    if (groups.empty()) {
+        return "factoring: no parameterizable monitor groups found";
+    }
+    size_t monitors = 0;
+    for (const FactorGroup& group : groups) {
+        monitors += group.monitor_lines.size();
+    }
+    std::string out = "factoring: " + std::to_string(groups.size()) + " candidate group(s); " +
+                      std::to_string(monitors) + " monitors";
+    int index = 1;
+    for (const FactorGroup& group : groups) {
+        out += "\n  group " + std::to_string(index++) + ": " + group.event_name + ", " +
+               std::to_string(group.monitor_lines.size()) + " monitors (lines ";
+        for (size_t i = 0; i < group.monitor_lines.size(); ++i) {
+            if (i) out += ", ";
+            out += std::to_string(group.monitor_lines[i]);
+        }
+        out += "), " + std::to_string(group.parameters.size()) + " parameter(s)";
+        for (const FactorParam& param : group.parameters) {
+            out += "\n    " + param.name + " = ";
+            for (size_t i = 0; i < param.values.size(); ++i) {
+                if (i) out += ", ";
+                out += param.values[i];
+            }
+        }
+        out += "\n    template:";
+        for (const std::string& line : group.template_lines) {
+            out += "\n      " + line;
+        }
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
 // Emitter
 // ---------------------------------------------------------------------------
 
