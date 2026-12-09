@@ -12,9 +12,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/py" "$tmp/native"
 fail=0
-for f in tests/sample_basic.txt tests/sample_complex.txt tests/sample_constructs.txt tests/sample_mappings.txt tests/sample_optimize.txt; do
+for f in tests/sample_basic.txt tests/sample_complex.txt tests/sample_constructs.txt tests/sample_mappings.txt tests/sample_optimize.txt tests/sample_aggressive.txt; do
     n=$(basename "$f" .txt)
-    for mode in "" "--optimize"; do
+    for mode in "" "--optimize" "--aggressive"; do
         tag="$n${mode:+_opt}"
         "$PY" script2squirrel.py "$f" "$tmp/py/$tag.nut" --report "$tmp/py/$tag.report.json" $mode > "$tmp/py/$tag.stdout"
         "$NATIVE" "$f" "$tmp/native/$tag.nut" --report "$tmp/native/$tag.report.json" $mode > "$tmp/native/$tag.stdout"

@@ -1,0 +1,21 @@
+script
+declare_counter UnusedCounter
+declare_counter UsedCounter
+
+monitor_event FactionTurnStart FactionType romans_julii
+    script_log first_body
+    inc_counter UsedCounter 1
+end_monitor
+
+monitor_event FactionTurnStart FactionType romans_julii
+    script_log second_body
+end_monitor
+
+monitor_event FactionTurnStart FactionType romans_julii
+    script_log third_body
+end_monitor
+
+monitor_event FactionTurnStart FactionType macedon
+    script_log other_event
+end_monitor
+end_script

@@ -584,6 +584,8 @@ struct OptimizeStats {
     int empty_monitors = 0;
     int constant_ifs = 0;
     int trailing_returns = 0;
+    int unused_counters = 0;
+    int merged_monitors = 0;
 };
 
 static bool is_terminal_command(const Command& cmd) {
@@ -638,6 +640,190 @@ static void optimize_block(Block& block, OptimizeStats& stats) {
             block.commands.pop_back();
             ++stats.trailing_returns;
         }
+    }
+}
+
+// -- aggressive level -------------------------------------------------------
+
+static bool contains_unsafe_for_merge(const Block& block) {
+    for (const Node& node : block.commands) {
+        if (node.kind == Node::Kind::Command) {
+            const std::string name = lower_ascii(node.command.name);
+            if (name == "terminate_monitor" || name == "terminate_script" || name == "return" || name == "break" ||
+                name == "goto" || name == "set_label") {
+                return true;
+            }
+        }
+        else {
+            if (node.block->kind == "monitor") {
+                return true;
+            }
+            if (contains_unsafe_for_merge(*node.block)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static std::string monitor_group_key(const Block& block) {
+    std::string key = block.header;
+    key.push_back('\x1f');
+    for (const Condition& condition : block.conditions) {
+        key += trim(condition.text);
+        key.push_back('\x1e');
+    }
+    return key;
+}
+
+static void merge_duplicate_monitors(Block& block, OptimizeStats& stats) {
+    for (Node& node : block.commands) {
+        if (node.kind == Node::Kind::Block) {
+            merge_duplicate_monitors(*node.block, stats);
+        }
+    }
+    std::map<std::string, std::vector<Block*>> groups;
+    std::vector<std::string> order;
+    for (Node& node : block.commands) {
+        if (node.kind == Node::Kind::Block && node.block->kind == "monitor") {
+            const std::string key = monitor_group_key(*node.block);
+            if (groups.find(key) == groups.end()) {
+                order.push_back(key);
+            }
+            groups[key].push_back(node.block.get());
+        }
+    }
+    std::unordered_set<const Block*> removed;
+    for (const std::string& key : order) {
+        std::vector<Block*>& group = groups[key];
+        if (group.size() < 2) {
+            continue;
+        }
+        bool unsafe = false;
+        for (Block* monitor : group) {
+            if (contains_unsafe_for_merge(*monitor)) {
+                unsafe = true;
+                break;
+            }
+        }
+        if (unsafe) {
+            continue;
+        }
+        Block* target = group[0];
+        for (size_t i = 1; i < group.size(); ++i) {
+            for (Node& sub : group[i]->commands) {
+                target->commands.push_back(std::move(sub));
+            }
+            removed.insert(group[i]);
+            ++stats.merged_monitors;
+        }
+    }
+    if (!removed.empty()) {
+        std::vector<Node> kept;
+        for (Node& node : block.commands) {
+            if (node.kind == Node::Kind::Block && removed.count(node.block.get()) != 0) {
+                continue;
+            }
+            kept.push_back(std::move(node));
+        }
+        block.commands = std::move(kept);
+    }
+}
+
+static bool contains_word_ci(const std::string& text, const std::string& word) {
+    if (word.empty()) {
+        return false;
+    }
+    const std::string lower_text = lower_ascii(text);
+    const std::string lower_word = lower_ascii(word);
+    size_t pos = 0;
+    while ((pos = lower_text.find(lower_word, pos)) != std::string::npos) {
+        const bool prev_ok = pos == 0 || !(std::isalnum(static_cast<unsigned char>(lower_text[pos - 1])) ||
+                                           lower_text[pos - 1] == '_');
+        const size_t end = pos + lower_word.size();
+        const bool next_ok = end >= lower_text.size() || !(std::isalnum(static_cast<unsigned char>(lower_text[end])) ||
+                                                           lower_text[end] == '_');
+        if (prev_ok && next_ok) {
+            return true;
+        }
+        ++pos;
+    }
+    return false;
+}
+
+static void drop_unused_counters(Block& block, OptimizeStats& stats) {
+    std::vector<Command*> declarations;
+    std::vector<std::string> texts;
+
+    std::function<void(Block&)> walk = [&](Block& blk) {
+        for (Node& node : blk.commands) {
+            if (node.kind == Node::Kind::Command) {
+                if (lower_ascii(node.command.name) == "declare_counter") {
+                    declarations.push_back(&node.command);
+                }
+                else {
+                    texts.push_back(node.command.name);
+                    texts.push_back(node.command.args);
+                    for (const Line& line : node.command.block) {
+                        texts.push_back(line.text);
+                    }
+                }
+            }
+            else {
+                texts.push_back(node.block->header);
+                for (const Condition& condition : node.block->conditions) {
+                    texts.push_back(condition.text);
+                }
+                walk(*node.block);
+            }
+        }
+    };
+    walk(block);
+
+    std::unordered_set<const Command*> unused;
+    for (Command* declaration : declarations) {
+        const auto words = split_words(declaration->args);
+        if (words.empty()) {
+            continue;
+        }
+        bool used = false;
+        for (const std::string& text : texts) {
+            if (contains_word_ci(text, words[0])) {
+                used = true;
+                break;
+            }
+        }
+        if (!used) {
+            unused.insert(declaration);
+            ++stats.unused_counters;
+        }
+    }
+    if (!unused.empty()) {
+        std::function<void(Block&)> prune = [&](Block& blk) {
+            std::vector<Node> kept;
+            for (Node& node : blk.commands) {
+                if (node.kind == Node::Kind::Command && unused.count(&node.command) != 0) {
+                    continue;
+                }
+                if (node.kind == Node::Kind::Block) {
+                    prune(*node.block);
+                }
+                kept.push_back(std::move(node));
+            }
+            blk.commands = std::move(kept);
+        };
+        prune(block);
+    }
+}
+
+static void apply_optimizations(Block& root, OptimizeStats& stats, int level) {
+    if (level <= 0) {
+        return;
+    }
+    optimize_block(root, stats);
+    if (level >= 2) {
+        merge_duplicate_monitors(root, stats);
+        drop_unused_counters(root, stats);
     }
 }
 
@@ -1118,7 +1304,9 @@ static std::string report_to_json(const Report& report) {
     out += "  \"dead_statements\": " + std::to_string(report.optimizations.dead_statements) + ",\n";
     out += "  \"empty_monitors\": " + std::to_string(report.optimizations.empty_monitors) + ",\n";
     out += "  \"constant_ifs\": " + std::to_string(report.optimizations.constant_ifs) + ",\n";
-    out += "  \"trailing_returns\": " + std::to_string(report.optimizations.trailing_returns) + "\n";
+    out += "  \"trailing_returns\": " + std::to_string(report.optimizations.trailing_returns) + ",\n";
+    out += "  \"unused_counters\": " + std::to_string(report.optimizations.unused_counters) + ",\n";
+    out += "  \"merged_monitors\": " + std::to_string(report.optimizations.merged_monitors) + "\n";
     out += " },\n";
     if (report.included.empty()) {
         out += " \"included\": [],\n";
@@ -1168,12 +1356,10 @@ static Report build_report(const fs::path& src, const std::optional<fs::path>& d
 }
 
 static Report convert(const fs::path& src, const fs::path& dst, const std::optional<fs::path>& report_json,
-                      bool source_lines, bool optimize) {
+                      bool source_lines, bool optimize, bool aggressive) {
     ParsedFile parsed = parse_file(src);
     OptimizeStats optimize_stats;
-    if (optimize) {
-        optimize_block(*parsed.root, optimize_stats);
-    }
+    apply_optimizations(*parsed.root, optimize_stats, aggressive ? 2 : (optimize ? 1 : 0));
     std::ofstream out(dst, std::ios::binary);
     if (!out) {
         throw std::runtime_error("cannot write " + dst.string());
@@ -1201,12 +1387,10 @@ protected:
 };
 } // namespace
 
-[[maybe_unused]] static Report analyze(const fs::path& src, bool optimize) {
+[[maybe_unused]] static Report analyze(const fs::path& src, bool optimize, bool aggressive) {
     ParsedFile parsed = parse_file(src);
     OptimizeStats optimize_stats;
-    if (optimize) {
-        optimize_block(*parsed.root, optimize_stats);
-    }
+    apply_optimizations(*parsed.root, optimize_stats, aggressive ? 2 : (optimize ? 1 : 0));
     NullBuffer null_buffer;
     std::ostream null_stream(&null_buffer);
     Emitter emitter(src.string(), false, null_stream);

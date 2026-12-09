@@ -20,6 +20,7 @@ int main(int argc, char** argv) {
     bool check = false;
     bool source_lines = false;
     bool optimize = false;
+    bool aggressive = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -41,6 +42,11 @@ int main(int argc, char** argv) {
         }
         if (arg == "--optimize") {
             optimize = true;
+            continue;
+        }
+        if (arg == "--aggressive") {
+            optimize = true;
+            aggressive = true;
             continue;
         }
         if (arg == "--report") {
@@ -75,21 +81,25 @@ int main(int argc, char** argv) {
     try {
         Report report;
         if (check) {
-            report = analyze(*input, optimize);
+            report = analyze(*input, optimize, aggressive);
         }
         else {
-            report = convert(*input, *output, report_path, source_lines, optimize);
+            report = convert(*input, *output, report_path, source_lines, optimize, aggressive);
         }
         std::cout << (check ? "checked " : "converted ") << report.source_lines
                   << " source lines -> " << report.output_lines << " Squirrel lines\n";
         std::cout << "monitors: " << report.monitors << ", conditions: " << report.conditions
                   << ", commands: " << report.commands << ", unmapped: " << report.unsupported.size()
                   << "\n";
-        if (optimize) {
+        if (optimize || aggressive) {
             std::cout << "optimized: dead statements " << report.optimizations.dead_statements
                       << ", empty monitors " << report.optimizations.empty_monitors
                       << ", constant ifs " << report.optimizations.constant_ifs
                       << ", trailing returns " << report.optimizations.trailing_returns << "\n";
+        }
+        if (aggressive) {
+            std::cout << "aggressive: unused counters " << report.optimizations.unused_counters
+                      << ", merged monitors " << report.optimizations.merged_monitors << "\n";
         }
         if (!report.included.empty()) {
             std::cout << "included: ";

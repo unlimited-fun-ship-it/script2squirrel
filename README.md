@@ -99,7 +99,8 @@ script2squirrel campaign_script.txt campaign_script.nut --report conversion.json
 script2squirrel campaign_script.txt --check             # parse + coverage stats only
 script2squirrel campaign_script.txt out.nut --strict    # exit 2 if anything is unmapped
 script2squirrel campaign_script.txt out.nut --source-lines  # // file:line comments
-script2squirrel campaign_script.txt out.nut --optimize  # optional output optimization pass
+script2squirrel campaign_script.txt out.nut --optimize    # optional safe optimization pass
+script2squirrel campaign_script.txt out.nut --aggressive  # aggressive (implies --optimize)
 ```
 
 (The Python reference works the same way: `python3 script2squirrel.py ...`.)
@@ -142,10 +143,11 @@ importable by the host). The generated module starts with:
 local CS = import("campaign_script_compat.nut");
 ```
 
-## Optional optimization pass (`--optimize`, GUI: "Optimize output")
+## Optional optimization pass (`--optimize` / `--aggressive`, GUI checkboxes)
 
-Off by default. When enabled, the generated Squirrel is optimized conservatively before it is
-written (the conversion report records how many items were changed):
+Off by default. Two levels:
+
+### Safe level — `--optimize` (GUI: "Optimize output")
 
 - **dead statements removed** — anything directly after `terminate_monitor`,
   `terminate_script`, `return` or `break` in the same block can never execute;
@@ -154,9 +156,24 @@ written (the conversion report records how many items were changed):
   (its body is inlined); an `if_not` with no conditions is always false (dropped);
 - **redundant trailing `return` removed** from monitor bodies.
 
+### Aggressive level — `--aggressive` (GUI: "Aggressive …", implies the safe level)
+
+- **unused counters dropped** — a `declare_counter` is removed when its name is not referenced
+  anywhere else in the converted script (conditions, commands, braced blocks, headers);
+- **duplicate monitors merged** — monitors in the same parent block with an identical event and
+  identical conditions are merged into one monitor whose bodies run in original order. This is
+  skipped if any body contains `terminate_monitor`/`terminate_script`/`return`/`break`/
+  `goto`/`set_label` (or a nested monitor), because merging would change those semantics.
+
+> **Aggressive is opt-in for a reason:** dropping unused counter declarations changes the
+> engine's counter registry (host/other-script readers), and merging monitors changes their
+> ordering relative to other monitors that fire on the same event. Only use it when you know
+> the script owns those counters and monitor order is not observable.
+
 The report gains an `"optimizations"` block with `dead_statements`, `empty_monitors`,
-`constant_ifs` and `trailing_returns` counters. Optimization is purely a source/AST pass: it
-never changes counters, monitor registration semantics that matter, or command order.
+`constant_ifs`, `trailing_returns`, `unused_counters` and `merged_monitors` counters. All
+optimization is an AST pass: no command reordering beyond the documented monitor merge, and
+safe level never changes counters.
 
 ## What is preserved
 

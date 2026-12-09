@@ -354,7 +354,115 @@ def optimize_block(block: Block, stats: dict) -> None:
 
 
 def new_optimization_stats() -> dict:
-    return {"dead_statements": 0, "empty_monitors": 0, "constant_ifs": 0, "trailing_returns": 0}
+    return {"dead_statements": 0, "empty_monitors": 0, "constant_ifs": 0, "trailing_returns": 0,
+            "unused_counters": 0, "merged_monitors": 0}
+
+
+# -- aggressive level -------------------------------------------------------
+
+_UNSAFE_FOR_MERGE = {"terminate_monitor", "terminate_script", "return", "break", "goto", "set_label"}
+
+
+def _contains_unsafe_for_merge(block: Block) -> bool:
+    for node in block.commands:
+        if isinstance(node, Command):
+            if node.name.lower() in _UNSAFE_FOR_MERGE:
+                return True
+            # console commands can manipulate counters/world state; merging changes
+            # cross-monitor ordering, so require no braced blocks/console commands? Keep
+            # console commands allowed (they are ordered commands) but no control flow.
+        else:
+            if node.kind == "monitor":
+                return True  # nested monitors are not part of this merge pass
+            if _contains_unsafe_for_merge(node):
+                return True
+    return False
+
+
+def merge_duplicate_monitors(block: Block, stats: dict) -> None:
+    """Merge monitors in the same parent with identical event + conditions.
+
+    Their bodies are concatenated in original order; this preserves both bodies' side effects
+    but changes ordering relative to other monitors, so it is only done at the aggressive
+    level and only when no terminating/control-flow commands (or nested monitors) are present.
+    """
+    groups: dict[tuple, list[Block]] = {}
+    order: list[tuple] = []
+    for node in block.commands:
+        if isinstance(node, Block):
+            merge_duplicate_monitors(node, stats)
+        if isinstance(node, Block) and node.kind == "monitor":
+            key = (node.header, tuple(c.text.strip() for c in node.conditions))
+            if key not in groups:
+                groups[key] = []
+                order.append(key)
+            groups[key].append(node)
+    remove_ids = set()
+    for key in order:
+        group = groups[key]
+        if len(group) < 2:
+            continue
+        if any(_contains_unsafe_for_merge(m) for m in group):
+            continue
+        target = group[0]
+        for extra in group[1:]:
+            target.commands.extend(extra.commands)
+            remove_ids.add(id(extra))
+            stats["merged_monitors"] += 1
+    if remove_ids:
+        block.commands = [n for n in block.commands if id(n) not in remove_ids]
+
+
+def drop_unused_counters(block: Block, stats: dict) -> None:
+    """Remove declare_counter declarations for counters never referenced elsewhere."""
+    declarations: list[Command] = []
+    texts: list[str] = []
+
+    def walk(blk: Block) -> None:
+        for node in blk.commands:
+            if isinstance(node, Command):
+                if node.name.lower() == "declare_counter":
+                    declarations.append(node)
+                else:
+                    texts.append(node.name)
+                    texts.append(node.args)
+                    texts.extend(l.text for l in node.block)
+            else:
+                texts.append(node.header)
+                texts.extend(c.text for c in node.conditions)
+                walk(node)
+
+    walk(block)
+    unused: set[int] = set()
+    for decl in declarations:
+        words = decl.args.split()
+        if not words:
+            continue
+        name = words[0]
+        pattern = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", re.I)
+        if not any(pattern.search(t) for t in texts):
+            unused.add(id(decl))
+            stats["unused_counters"] += 1
+    if unused:
+        def prune(blk: Block) -> None:
+            kept = []
+            for node in blk.commands:
+                if isinstance(node, Command) and id(node) in unused:
+                    continue
+                if isinstance(node, Block):
+                    prune(node)
+                kept.append(node)
+            blk.commands = kept
+        prune(block)
+
+
+def apply_optimizations(root: Block, stats: dict, level: int) -> None:
+    if level <= 0:
+        return
+    optimize_block(root, stats)
+    if level >= 2:
+        merge_duplicate_monitors(root, stats)
+        drop_unused_counters(root, stats)
 
 
 # ---------------------------------------------------------------------------
@@ -636,11 +744,10 @@ class Emitter:
 
 
 def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines: bool = False,
-            optimize: bool = False) -> dict:
+            optimize: bool = False, aggressive: bool = False) -> dict:
     root, lines, included = parse_file(src)
     stats = new_optimization_stats()
-    if optimize:
-        optimize_block(root, stats)
+    apply_optimizations(root, stats, 2 if aggressive else (1 if optimize else 0))
     emitter = Emitter(src, source_lines=source_lines)
     text = emitter.emit_file(root)
     with open(dst, "w", encoding="utf-8") as fh:
@@ -664,11 +771,10 @@ def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines:
     return report
 
 
-def analyze(src: str, optimize: bool = False) -> dict:
+def analyze(src: str, optimize: bool = False, aggressive: bool = False) -> dict:
     root, lines, included = parse_file(src)
     stats = new_optimization_stats()
-    if optimize:
-        optimize_block(root, stats)
+    apply_optimizations(root, stats, 2 if aggressive else (1 if optimize else 0))
     emitter = Emitter(src)
     text = emitter.emit_file(root)
     return {
@@ -694,16 +800,18 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--check", action="store_true", help="parse and report only; do not write output")
     ap.add_argument("--source-lines", action="store_true", help="emit // file:line comments for each element")
     ap.add_argument("--optimize", action="store_true", help="run the optional output optimization pass")
+    ap.add_argument("--aggressive", action="store_true",
+                    help="aggressive optimization (implies --optimize): drop unused counters and merge duplicate monitors")
     args = ap.parse_args(argv)
     if not args.check and not args.output:
         print("script2squirrel: output path is required unless --check is used", file=sys.stderr)
         return 1
     try:
         if args.check:
-            report = analyze(args.input, optimize=args.optimize)
+            report = analyze(args.input, optimize=args.optimize, aggressive=args.aggressive)
         else:
             report = convert(args.input, args.output, args.report, source_lines=args.source_lines,
-                             optimize=args.optimize)
+                             optimize=args.optimize, aggressive=args.aggressive)
     except (ParseError, OSError) as exc:
         print(f"script2squirrel: {exc}", file=sys.stderr)
         return 1
@@ -711,10 +819,12 @@ def main(argv: list[str]) -> int:
           f"{report['output_lines']} Squirrel lines")
     print(f"monitors: {report['monitors']}, conditions: {report['conditions']}, commands: {report['commands']}, "
           f"unmapped: {report['unmapped_count']}")
-    if args.optimize:
+    if args.optimize or args.aggressive:
         opt = report["optimizations"]
         print(f"optimized: dead statements {opt['dead_statements']}, empty monitors {opt['empty_monitors']}, "
               f"constant ifs {opt['constant_ifs']}, trailing returns {opt['trailing_returns']}")
+        if args.aggressive:
+            print(f"aggressive: unused counters {opt['unused_counters']}, merged monitors {opt['merged_monitors']}")
     if report["included"]:
         print("included: " + ", ".join(report["included"]))
     for item in report["unsupported"]:

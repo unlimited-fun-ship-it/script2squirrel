@@ -402,6 +402,7 @@ struct AppState {
     bool source_lines = false;
     bool strict = false;
     bool optimize = false;
+    bool aggressive = false;
     std::string status = "Choose a campaign_script.txt (or drag one onto the window).";
     bool status_error = false;
     bool has_report = false;
@@ -431,7 +432,7 @@ static void do_convert(AppState& app) {
     app.status_error = false;
     try {
         app.report = convert(fs::path(app.input_path), fs::path(app.output_path), std::nullopt, app.source_lines,
-                             app.optimize);
+                             app.optimize, app.aggressive);
         app.report_json = report_to_json(app.report);
         app.has_report = true;
         char buffer[512];
@@ -496,6 +497,8 @@ static void draw_ui(AppState& app) {
     ImGui::Checkbox("Strict (flag unmapped items)", &app.strict);
     ImGui::SameLine(0, 24);
     ImGui::Checkbox("Optimize output", &app.optimize);
+    ImGui::SameLine(0, 24);
+    ImGui::Checkbox("Aggressive (unused counters / duplicate monitors)", &app.aggressive);
 
     if (ImGui::Button("Convert", ImVec2(160, 0))) {
         do_convert(app);
@@ -528,6 +531,10 @@ static void draw_ui(AppState& app) {
             ImGui::Text("Optimized: dead statements %d, empty monitors %d, constant ifs %d, trailing returns %d",
                         app.report.optimizations.dead_statements, app.report.optimizations.empty_monitors,
                         app.report.optimizations.constant_ifs, app.report.optimizations.trailing_returns);
+            if (app.aggressive) {
+                ImGui::Text("Aggressive: unused counters %d, merged monitors %d",
+                            app.report.optimizations.unused_counters, app.report.optimizations.merged_monitors);
+            }
         }
         if (!app.report.included.empty()) {
             std::string included;

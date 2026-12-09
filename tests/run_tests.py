@@ -96,6 +96,25 @@ else:
     if not failures:
         print('ok   --optimize removes dead code and reports stats')
 
+# --aggressive: unused counters dropped, duplicate monitors merged.
+r = subprocess.run([sys.executable, str(TOOL), str(HERE / 'sample_aggressive.txt'),
+                    str(HERE / 'sample_aggressive.nut'), '--report', str(HERE / 'sample_aggressive.report.json'),
+                    '--aggressive'], capture_output=True, text=True)
+if r.returncode != 0:
+    print(f'FAIL aggressive: converter failed: {r.stderr}'); failures += 1
+else:
+    agg_text = (HERE / 'sample_aggressive.nut').read_text()
+    agg_report = json.loads((HERE / 'sample_aggressive.report.json').read_text())
+    if 'UnusedCounter' in agg_text:
+        print('FAIL aggressive: unused counter declaration survived'); failures += 1
+    stats = agg_report.get('optimizations', {})
+    if stats.get('unused_counters', 0) < 1 or stats.get('merged_monitors', 0) < 2:
+        print(f'FAIL aggressive: unexpected stats {stats}'); failures += 1
+    if 'aggressive:' not in r.stdout:
+        print('FAIL aggressive: stdout does not report aggressive stats'); failures += 1
+    if not failures:
+        print('ok   --aggressive drops unused counters and merges duplicate monitors')
+
 # include_script: report must list the included file and its contents must be inlined.
 report = json.loads((HERE / 'sample_constructs.report.json').read_text())
 if report.get('included') != ['sample_included.txt']:
