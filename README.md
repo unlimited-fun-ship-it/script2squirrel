@@ -1,11 +1,29 @@
 # script2squirrel — campaign text script → Squirrel converter
 
+[![tests](https://github.com/unlimited-fun-ship-it/script2squirrel/actions/workflows/tests.yml/badge.svg)](https://github.com/unlimited-fun-ship-it/script2squirrel/actions/workflows/tests.yml)
+
 Standalone tool (no REX/M2EX source dependency): converts a classic Total War
 `campaign_script.txt` into a Squirrel module, preserving the script's structure
 (monitors, conditions, if/while blocks, counters, commands) and routing engine
 access through one small compatibility table.
 
-**Status:** local-only prototype, not pushed to GitHub yet.
+**Status:** early prototype. The parser covers the classic RTW campaign-script grammar and
+has been run against real vanilla and mod campaign scripts without parse failures; the
+Squirrel host binding (`campaign_script_compat.nut`) is a documented shim, so unmapped
+commands/conditions are reported and kept as calls rather than silently dropped.
+
+Related projects:
+- [rex-squirrel-guide](https://github.com/unlimited-fun-ship-it/rex-squirrel-guide) — Squirrel/Quirrel scripting guide for the REX community patch.
+- [squirrel-api-documentation](https://github.com/unlimited-fun-ship-it/squirrel-api-documentation) — Squirrel/Quirrel API documentation parser.
+
+## Why
+
+Classic Total War scripts are a bespoke text language (`monitor_event`, `if`, counters,
+commands). Newer engine builds (and REX community work) expose a Squirrel/Quirrel runtime.
+This tool lets an existing campaign script move to that runtime in one pass: structure is
+kept exactly, engine access goes through one compat table, and every unmapped item is
+listed in the conversion report so the port can be finished incrementally instead of
+rewriting the whole script by hand.
 
 ## Usage
 
@@ -42,12 +60,26 @@ semantics**: no command or condition is silently deleted. Unmapped items are
 kept as calls through the compat layer and reported, so a port can be
 incremental (implement helpers in `campaign_script_compat.nut` over time).
 
+## Conversion report
+
+```sh
+python3 script2squirrel.py campaign_script.txt campaign_script.nut --report conversion.json
+```
+
+`conversion.json` lists every unmapped condition/command with its source line, plus
+monitor/output counts, so nothing is hidden.
+
 ## Tests
 
 ```sh
 python3 tests/run_tests.py
 ```
 
-The tests convert sample scripts and check the emitted API calls, delimiter
-balance, report contents and module return value (no Squirrel interpreter
-needed).
+CI runs the same command on push/PR. The tests convert sample scripts and check the emitted
+API calls, delimiter balance, report contents and module return value (no Squirrel
+interpreter needed).
+
+## AI disclosure
+
+This project is AI-generated (assembled by an AI agent, DeepSeek) and has not been
+reviewed by a human. Use it as a starting point and review the generated scripts.
