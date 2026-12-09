@@ -7,10 +7,12 @@ Standalone tool (no REX/M2EX source dependency): converts a classic Total War
 (monitors, conditions, if/while blocks, counters, commands) and routing engine
 access through one small compatibility table.
 
-**Status:** early prototype. The parser covers the classic RTW campaign-script grammar and
-has been run against real vanilla and mod campaign scripts without parse failures; the
-Squirrel host binding (`campaign_script_compat.nut`) is a documented shim, so unmapped
-commands/conditions are reported and kept as calls rather than silently dropped.
+**Status:** early prototype. The parser covers the classic RTW campaign-script grammar
+(including `for_each`, `while_not`, `holding_while` and `include_script`) and has been run
+against real vanilla and mod campaign scripts without parse failures; the Squirrel host
+binding (`campaign_script_compat.nut`) is a documented shim, so unmapped commands/conditions
+are reported and kept as calls rather than silently dropped. There is no real engine host
+integration yet (see "Known limitations").
 
 Related projects:
 - [rex-squirrel-guide](https://github.com/unlimited-fun-ship-it/rex-squirrel-guide) — Squirrel/Quirrel scripting guide for the REX community patch.
@@ -29,6 +31,9 @@ rewriting the whole script by hand.
 
 ```sh
 python3 script2squirrel.py campaign_script.txt campaign_script.nut --report conversion.json
+python3 script2squirrel.py campaign_script.txt --check          # parse + coverage stats only
+python3 script2squirrel.py campaign_script.txt out.nut --strict  # exit 2 if anything is unmapped
+python3 script2squirrel.py campaign_script.txt out.nut --source-lines  # // file:line comments
 ```
 
 Copy `campaign_script_compat.nut` next to the generated script (or make it
@@ -45,13 +50,19 @@ local CS = import("campaign_script_compat.nut");
 - `monitor_event <Event>` and `monitor_conditions` → `CS.onEvent` / `CS.onConditions`
 - condition lines (`and` / `or` / `not`), including `I_CompareCounter`,
   `FactionType`, `Trait` mappings; anything else becomes
-  `CS.unsupportedCondition(ctx, "...")` and is listed in the report
-- `if` / `if_not` / `while` blocks → Squirrel `if` / `while`
+  `CS.condition(ctx, "...")` and is listed in the report
+- `if` / `if_not` / `while` / `while_not` → Squirrel `if` / `while` (with negated condition)
+- `holding_while` → `CS.holdingWhile(...)` (all iterations run immediately, with a 1,000,000 cap)
+- `for_each` → `CS.forEach(iterator, scope, identifier, ...)` (host provides entity iteration)
+- `include_script` → **inlined at conversion time**, paths relative to the including file;
+  included files are listed in the report
 - counters (`declare_counter`, `inc_counter`, `set_counter`) → compat counter store
 - `console_command`, `historic_event`, and braced block commands
   (`spawn_army { ... }` etc.) → `CS.commandBlock(...)`; unknown commands →
   `CS.command("...")` and are listed in the report
-- `terminate_monitor`, `terminate_script`, `wait_monitors`
+- `terminate_monitor`, `terminate_script`, `wait_monitors`, `break`, `return`
+- `goto` / `set_label` → `CS.goto(...)` / `CS.setLabel(...)` **shims only** (no faithful
+  control-flow lowering yet) and listed in the report as `control-flow-goto`
 
 ## Philosophy
 
@@ -64,10 +75,15 @@ incremental (implement helpers in `campaign_script_compat.nut` over time).
 
 ```sh
 python3 script2squirrel.py campaign_script.txt campaign_script.nut --report conversion.json
+python3 script2squirrel.py campaign_script.txt --check          # parse + coverage stats only
+python3 script2squirrel.py campaign_script.txt out.nut --strict  # exit 2 if anything is unmapped
+python3 script2squirrel.py campaign_script.txt out.nut --source-lines  # // file:line comments
 ```
 
 `conversion.json` lists every unmapped condition/command with its source line, plus
-monitor/output counts, so nothing is hidden.
+monitor/condition/command counts, inlined `include_script` files and output counts, so
+nothing is hidden. `--strict` turns any unmapped item into a non-zero exit code (2), and
+`--check` reports stats without writing output.
 
 ## Tests
 
@@ -78,6 +94,20 @@ python3 tests/run_tests.py
 CI runs the same command on push/PR. The tests convert sample scripts and check the emitted
 API calls, delimiter balance, report contents and module return value (no Squirrel
 interpreter needed).
+
+## Known limitations
+
+- No real engine host integration yet: `campaign_script_compat.nut` is a shim. Event
+  registration, counters, `console_command`, `for_each`, `holding_while` and control flow
+  must be implemented by the host (M2EX EOP / REX Squirrel API / a test harness).
+- Only common conditions/commands are mapped explicitly; most pass through
+  `CS.condition` / `CS.command` and are counted in the report. Mapping coverage is the
+  next development area.
+- `goto`/`set_label` have no faithful Squirrel lowering (Squirrel has no goto); they are
+  emitted through shims and reported.
+- The generated Squirrel is not syntax-validated by an interpreter in CI yet; tests are
+  structural.
+- 1,000,000-iteration cap on `holding_while`.
 
 ## AI disclosure
 

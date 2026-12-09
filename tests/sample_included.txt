@@ -1,0 +1,2 @@
+; file pulled in by include_script
+console_command "from_include"

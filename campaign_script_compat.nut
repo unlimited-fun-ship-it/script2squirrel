@@ -152,6 +152,39 @@ M.terminate = function() {
     if (M.terminateHandler != null) M.terminateHandler();
 };
 
+// ---- lowered text-script constructs --------------------------------------
+// for_each: hosts provide the entity iteration (M2EX/REX bindings or a harness).
+M.forEach = function(kind, scope, id, body) {
+    if (M.forEachHandler != null) return M.forEachHandler(kind, scope, id, body);
+    log("forEach: no forEachHandler registered (kind=" + kind + ", scope=" + scope + ", id=" + id + ")");
+};
+
+// holding_while: all iterations run immediately (blocking), matching the text engine.
+// A host that must not block can implement holdingWhileHandler itself (e.g. tick-sliced).
+M.holdingWhile = function(condFn, bodyFn) {
+    if (M.holdingWhileHandler != null) return M.holdingWhileHandler(condFn, bodyFn);
+    local iterations = 0;
+    while (condFn()) {
+        bodyFn();
+        iterations++;
+        if (iterations >= 1000000) {
+            log("holdingWhile: hit 1,000,000 iteration cap; aborting loop");
+            break;
+        }
+    }
+};
+
+// goto/set_label: no faithful Squirrel lowering (no goto); hosts may implement a
+// state-machine dispatcher through these handlers. Default logs instead of failing.
+M.setLabel = function(name) {
+    if (M.labelHandler != null) { M.labelHandler(name); return; }
+    log("setLabel: control flow not implemented by host: " + name);
+};
+M.goto = function(name) {
+    if (M.gotoHandler != null) { M.gotoHandler(name); return; }
+    log("goto: control flow not implemented by host: " + name);
+};
+
 // ---- event/tick registration ---------------------------------------------
 // Hosts that own the event loop register the callbacks here once.
 M.onEvent = function(name, fn) {

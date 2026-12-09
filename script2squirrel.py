@@ -29,6 +29,7 @@ BLOCK_ENDS = {
     "end_monitor": "monitor",
     "end_while": "while",
     "end_if": "if",
+    "end_for": "for",
 }
 
 OPENERS = {
@@ -36,8 +37,11 @@ OPENERS = {
     "monitor_event": "monitor",
     "monitor_conditions": "monitor",
     "while": "while",
+    "while_not": "while",
+    "holding_while": "while",
     "if": "if",
     "if_not": "if",
+    "for_each": "for",
 }
 
 # commands that take a { ... } block on the following lines
@@ -53,6 +57,7 @@ class Line:
     number: int
     text: str          # code text with comments stripped
     comment: str = ""  # original ; comment (for output notes)
+    file: str = ""     # source file path (include_script expands other files)
 
 
 @dataclass
@@ -77,6 +82,8 @@ class Block:
     conditions: list[Condition] = field(default_factory=list)
     commands: list = field(default_factory=list)   # Command or Block
     negated: bool = False
+    holding: bool = False      # holding_while: run all iterations in one tick
+    for_header: str = ""       # for_each: raw header text (iterator/scope/identifier)
 
 
 class ParseError(Exception):
@@ -106,7 +113,7 @@ def read_lines(path: str) -> list[Line]:
         for n, raw in enumerate(fh, 1):
             code, comment = strip_comment(raw.rstrip("\n"))
             if code:
-                lines.append(Line(n, code, comment))
+                lines.append(Line(n, code, comment, path))
     return lines
 
 
@@ -159,8 +166,11 @@ class Parser:
 
             if head in OPENERS and head != "script":
                 self.take()
-                child = Block(OPENERS[head], line, negated=(head == "if_not"))
-                if head in ("monitor_event", "monitor_conditions"):
+                child = Block(OPENERS[head], line, negated=(head in ("if_not", "while_not")),
+                              holding=(head == "holding_while"))
+                if head == "for_each":
+                    child.for_header = line.text[len(head):].strip()
+                elif head in ("monitor_event", "monitor_conditions"):
                     if head == "monitor_event":
                         if len(words) < 2:
                             raise ParseError(f"line {line.number}: monitor_event without an event name")
@@ -247,12 +257,48 @@ CONDITION_HEADS = {
 }
 
 
-def parse_file(path: str) -> tuple[Block, list[Line]]:
-    lines = read_lines(path)
+MAX_INCLUDE_DEPTH = 8
+
+
+def expand_includes(lines: list[Line], base_dir: str, included: list[str], depth: int = 0) -> list[Line]:
+    """Inline include_script files (paths relative to the including file).
+
+    RR include_script files normally contain bare commands; a full script ... end_script
+    wrapper is tolerated and stripped so the result parses as inline commands.
+    """
+    if depth > MAX_INCLUDE_DEPTH:
+        raise ParseError(f"include_script depth exceeded ({MAX_INCLUDE_DEPTH})")
+    out: list[Line] = []
+    for line in lines:
+        words = tokenize(line.text)
+        if words and words[0].lower() == "include_script":
+            raw_path = line.text[len("include_script"):].strip().strip('"')
+            if not raw_path:
+                raise ParseError(f"line {line.number}: include_script without a path")
+            child_path = os.path.normpath(os.path.join(base_dir, raw_path))
+            if not os.path.isfile(child_path):
+                raise ParseError(f"line {line.number}: include_script file not found: {raw_path}")
+            included.append(os.path.relpath(child_path, base_dir).replace(os.sep, "/"))
+            child_lines = read_lines(child_path)
+            # Tolerate a complete script block in the included file.
+            if child_lines and tokenize(child_lines[0].text)[0].lower() == "script":
+                child_lines = child_lines[1:]
+            if child_lines and tokenize(child_lines[-1].text)[0].lower() == "end_script":
+                child_lines = child_lines[:-1]
+            out.extend(expand_includes(child_lines, os.path.dirname(child_path), included, depth + 1))
+        else:
+            out.append(line)
+    return out
+
+
+def parse_file(path: str) -> tuple[Block, list[Line], list[str]]:
+    included: list[str] = []
+    raw_lines = read_lines(path)
+    lines = expand_includes(raw_lines, os.path.dirname(os.path.abspath(path)), included)
     if not lines:
         raise ParseError("empty script")
     parser = Parser(lines)
-    return parser.parse(), lines
+    return parser.parse(), lines, included
 
 
 # ---------------------------------------------------------------------------
@@ -264,11 +310,15 @@ def sq_string(s: str) -> str:
 
 
 class Emitter:
-    def __init__(self, source_name: str):
+    def __init__(self, source_name: str, source_lines: bool = False):
         self.source_name = source_name
+        self.source_lines = source_lines
         self.out: list[str] = []
         self.report: list[dict] = []
         self.indent = 0
+        self.condition_count = 0
+        self.command_count = 0
+        self.monitor_count = 0
 
     def emit(self, text: str = "") -> None:
         self.out.append("    " * self.indent + text)
@@ -278,6 +328,7 @@ class Emitter:
 
     # -- conditions ------------------------------------------------------
     def condition_expr(self, cond: Condition, ctx: str = "ctx") -> str:
+        self.condition_count += 1
         text = cond.text.strip()
         neg = False
         while text.lower().startswith("not "):
@@ -348,10 +399,22 @@ class Emitter:
 
     # -- commands --------------------------------------------------------
     def command_statement(self, cmd: Command) -> Optional[str]:
+        self.command_count += 1
         name = cmd.name.lower()
         args = cmd.args
         if name in ("terminate_monitor",):
             return "return;"
+        if name in ("break",):
+            return "break;"
+        if name in ("return",):
+            return "return;"
+        if name in ("set_label",):
+            label = args.split()[0] if args.split() else ""
+            return f"CS.setLabel({sq_string(label)});"
+        if name in ("goto",):
+            label = args.split()[0] if args.split() else ""
+            self.note(cmd.line, "control-flow-goto", cmd.line.text)
+            return f"CS.goto({sq_string(label)});"
         if name in ("terminate_script",):
             return "CS.terminate(); return;"
         if name in ("wait_monitors",):
@@ -381,6 +444,9 @@ class Emitter:
     # -- blocks ----------------------------------------------------------
     def emit_block(self, block: Block) -> None:
         for node in block.commands:
+            if self.source_lines:
+                src = os.path.basename(node.line.file) if node.line.file else self.source_name
+                self.emit(f"// {src}:{node.line.number}")
             if isinstance(node, Command):
                 stmt = self.command_statement(node)
                 if stmt:
@@ -388,6 +454,7 @@ class Emitter:
                 continue
             assert isinstance(node, Block)
             if node.kind == "monitor":
+                self.monitor_count += 1
                 if node.header and node.line.text.lower().startswith("monitor_event"):
                     cond = self.combine_conditions(node.conditions)
                     self.emit(f"CS.onEvent({sq_string(node.header)}, function({ 'ctx' }) {{")
@@ -402,11 +469,22 @@ class Emitter:
                 self.emit("});")
             elif node.kind == "while":
                 cond = self.combine_conditions(node.conditions)
-                self.emit(f"while ({cond}) {{")
-                self.indent += 1
-                self.emit_block(node)
-                self.indent -= 1
-                self.emit("}")
+                if node.negated:
+                    cond = f"!({cond})"
+                if node.holding:
+                    self.emit(f"CS.holdingWhile(function() {{ return {cond}; }}, function() {{")
+                    self.indent += 1
+                    self.emit_block(node)
+                    self.indent -= 1
+                    self.emit("});")
+                else:
+                    self.emit(f"while ({cond}) {{")
+                    self.indent += 1
+                    self.emit_block(node)
+                    self.indent -= 1
+                    self.emit("}")
+            elif node.kind == "for":
+                self.emit_for_each(node)
             elif node.kind == "if":
                 cond = self.combine_conditions(node.conditions)
                 if node.negated:
@@ -420,11 +498,39 @@ class Emitter:
                 # nested plain script block
                 self.emit_block(node)
 
+    def emit_for_each(self, node: Block) -> None:
+        words = tokenize(node.for_header)
+        if not words:
+            self.note(node.line, "unsupported-for-each", node.line.text)
+            self.emit(f"CS.command({sq_string(node.line.text)});")
+            return
+        iterator = words[0]
+        scope = ""
+        ident = ""
+        if len(words) > 1:
+            try:
+                in_idx = [w.lower() for w in words].index("in")
+                scope = words[in_idx + 1] if len(words) > in_idx + 1 else ""
+                ident = words[in_idx + 2] if len(words) > in_idx + 2 else ""
+            except ValueError:
+                self.note(node.line, "unsupported-for-each", node.line.text)
+                self.emit(f"CS.command({sq_string(node.line.text)});")
+                return
+        scope = scope.strip('"')
+        ident = ident.strip('"')
+        self.emit(f"CS.forEach({sq_string(iterator)}, {sq_string(scope)}, {sq_string(ident)}, function(item, ctx) {{")
+        self.indent += 1
+        self.emit_block(node)
+        self.indent -= 1
+        self.emit("});")
+
     def emit_file(self, root: Block) -> str:
         self.out = []
         self.emit("// Generated by script2squirrel from " + os.path.basename(self.source_name))
         self.emit("// Structure is preserved; unmapped conditions/commands go through")
         self.emit("// campaign_script_compat.nut and are listed in the conversion report.")
+        self.emit("// for_each/while_not/holding_while/include_script are lowered; goto/set_label")
+        self.emit("// go through control-flow shims and are reported.")
         self.emit('local CS = import("campaign_script_compat.nut");')
         self.emit()
         for node in root.commands:
@@ -438,9 +544,9 @@ class Emitter:
         return "\n".join(self.out) + "\n"
 
 
-def convert(src: str, dst: str, report_json: Optional[str] = None) -> dict:
-    root, lines = parse_file(src)
-    emitter = Emitter(src)
+def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines: bool = False) -> dict:
+    root, lines, included = parse_file(src)
+    emitter = Emitter(src, source_lines=source_lines)
     text = emitter.emit_file(root)
     with open(dst, "w", encoding="utf-8") as fh:
         fh.write(text)
@@ -449,7 +555,10 @@ def convert(src: str, dst: str, report_json: Optional[str] = None) -> dict:
         "output": dst,
         "source_lines": len(lines),
         "output_lines": text.count("\n"),
-        "monitors": text.count("CS.onEvent(") + text.count("CS.onConditions("),
+        "monitors": emitter.monitor_count,
+        "conditions": emitter.condition_count,
+        "commands": emitter.command_count,
+        "included": included,
         "unsupported": emitter.report,
         "unmapped_count": len(emitter.report),
     }
@@ -459,21 +568,54 @@ def convert(src: str, dst: str, report_json: Optional[str] = None) -> dict:
     return report
 
 
+def analyze(src: str) -> dict:
+    root, lines, included = parse_file(src)
+    emitter = Emitter(src)
+    text = emitter.emit_file(root)
+    return {
+        "source": os.path.basename(src),
+        "source_lines": len(lines),
+        "output_lines": text.count("\n"),
+        "monitors": emitter.monitor_count,
+        "conditions": emitter.condition_count,
+        "commands": emitter.command_count,
+        "included": included,
+        "unsupported": emitter.report,
+        "unmapped_count": len(emitter.report),
+    }
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Convert a Total War campaign text script to a Squirrel module.")
     ap.add_argument("input", help="campaign_script.txt")
-    ap.add_argument("output", help="output .nut file")
+    ap.add_argument("output", nargs="?", help="output .nut file (optional with --check)")
     ap.add_argument("--report", help="write a JSON conversion report here")
+    ap.add_argument("--strict", action="store_true", help="exit non-zero if anything is unmapped")
+    ap.add_argument("--check", action="store_true", help="parse and report only; do not write output")
+    ap.add_argument("--source-lines", action="store_true", help="emit // file:line comments for each element")
     args = ap.parse_args(argv)
+    if not args.check and not args.output:
+        print("script2squirrel: output path is required unless --check is used", file=sys.stderr)
+        return 1
     try:
-        report = convert(args.input, args.output, args.report)
+        if args.check:
+            report = analyze(args.input)
+        else:
+            report = convert(args.input, args.output, args.report, source_lines=args.source_lines)
     except (ParseError, OSError) as exc:
         print(f"script2squirrel: {exc}", file=sys.stderr)
         return 1
-    print(f"converted {report['source_lines']} source lines -> {report['output_lines']} Squirrel lines")
-    print(f"unsupported items: {len(report['unsupported'])}")
+    print(f"{'checked' if args.check else 'converted'} {report['source_lines']} source lines -> "
+          f"{report['output_lines']} Squirrel lines")
+    print(f"monitors: {report['monitors']}, conditions: {report['conditions']}, commands: {report['commands']}, "
+          f"unmapped: {report['unmapped_count']}")
+    if report["included"]:
+        print("included: " + ", ".join(report["included"]))
     for item in report["unsupported"]:
         print(f"  line {item['line']}: {item['reason']}: {item['text']}")
+    if args.strict and report["unmapped_count"]:
+        print(f"strict: failing because {report['unmapped_count']} item(s) are unmapped", file=sys.stderr)
+        return 2
     return 0
 
 

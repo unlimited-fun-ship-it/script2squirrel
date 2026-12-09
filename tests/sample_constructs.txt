@@ -1,0 +1,21 @@
+script
+declare_counter BuildCounter
+
+for_each settlement in faction romans_julii
+    console_command "add_money 10"
+end_for
+
+while_not I_CompareCounter BuildCounter >= 3
+    inc_counter BuildCounter 1
+end_while
+
+holding_while I_CompareCounter BuildCounter < 5
+    inc_counter BuildCounter 1
+end_while
+
+set_label done_label
+goto done_label
+
+include_script sample_included.txt
+
+end_script

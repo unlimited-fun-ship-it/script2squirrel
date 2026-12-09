@@ -24,6 +24,14 @@ CASES = [
         'CS.onConditions(function(ctx) {',
         'if (!(CS.compareCounter("Threshold", "==", 1))) {',
     ], 1),
+    ('sample_constructs.txt', [
+        'CS.forEach("settlement", "faction", "romans_julii", function(item, ctx) {',
+        'while (!(CS.compareCounter("BuildCounter", ">=", 3))) {',
+        'CS.holdingWhile(function() { return CS.compareCounter("BuildCounter", "<", 5); },',
+        'CS.setLabel("done_label");',
+        'CS.goto("done_label");',
+        'CS.consoleCommand("\\"from_include\\"");',
+    ], 1),
 ]
 
 def balanced(text):
@@ -56,6 +64,32 @@ for name, needles, min_unsupported in CASES:
     if 'return {};' not in text:
         print(f'FAIL {name}: output does not return a module table'); failures += 1
     print(('ok  ' if failures == 0 else 'FAIL') + f' {name} -> {out.name}')
+
+# include_script: report must list the included file and its contents must be inlined.
+report = json.loads((HERE / 'sample_constructs.report.json').read_text())
+if report.get('included') != ['sample_included.txt']:
+    print(f'FAIL include: expected included=[sample_included.txt], got {report.get("included")}'); failures += 1
+else:
+    print('ok   include_script inlined and reported')
+
+# --strict must fail (exit 2) when unmapped items exist.
+r = subprocess.run([sys.executable, str(TOOL), str(HERE / 'sample_complex.txt'),
+                    str(HERE / 'strict_out.nut'), '--strict'], capture_output=True, text=True)
+if r.returncode != 2:
+    print(f'FAIL strict: expected exit 2, got {r.returncode}'); failures += 1
+else:
+    print('ok   --strict exits 2 on unmapped items')
+
+# --check must parse/report without writing an output file.
+check_out = HERE / 'check_should_not_exist.nut'
+if check_out.exists():
+    check_out.unlink()
+r = subprocess.run([sys.executable, str(TOOL), str(HERE / 'sample_constructs.txt'), '--check'],
+                   capture_output=True, text=True)
+if r.returncode != 0 or check_out.exists() or 'monitors:' not in r.stdout:
+    print(f'FAIL check: rc={r.returncode} output_written={check_out.exists()} stdout={r.stdout!r}'); failures += 1
+else:
+    print('ok   --check parses and reports only')
 
 print('FAILURES:', failures)
 sys.exit(1 if failures else 0)
