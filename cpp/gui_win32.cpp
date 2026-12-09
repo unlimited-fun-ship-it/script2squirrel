@@ -296,8 +296,10 @@ static void draw_ui(AppState& app) {
     ImGui::SameLine(0, 24);
     ImGui::Checkbox("Optimize output", &app.optimize);
     ImGui::SameLine(0, 24);
-    ImGui::Checkbox("Aggressive (unused counters / duplicate monitors)", &app.aggressive);
-    ImGui::SameLine(0, 24);
+    ImGui::Checkbox("Aggressive", &app.aggressive);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Drop unused counters and merge monitors with identical event/conditions");
+    }
     ImGui::Checkbox("Suggest monitor factories", &app.suggest_factor);
 
     if (ImGui::Button("Convert", ImVec2(160, 0))) {
