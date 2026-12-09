@@ -78,6 +78,10 @@ Measured on a generated 56,000-line (1.9 MB) campaign script:
 The Python tool is already fast enough for any real campaign script; the native binary is
 mainly for zero-dependency distribution and is roughly 3–4× faster.
 
+Memory-conscious for very large mod scripts (streamed output, shared per-file line storage).
+Measured on generated files: 1,000,006 lines (30.7 MB) in ~1.4 s / 434 MB RSS; 3,000,004
+lines (92 MB) in ~4.1 s / 1.29 GB RSS. Python handles 1M lines in ~6.4 s / 604 MB.
+
 ### Build the native binary yourself
 
 ```sh
