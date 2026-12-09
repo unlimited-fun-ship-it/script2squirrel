@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Compare the native converter against the Python reference implementation.
+# Runs structural checks, exact output/report parity on the sample scripts and a
+# generated large fixture, then prints a timing comparison.
+set -eu
+cd "$(dirname "$0")/.."
+PY=python3
+NATIVE=cpp/script2squirrel
+[ -x "$NATIVE" ] || { echo "build the native binary first: cpp/build.sh"; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/py" "$tmp/native"
+fail=0
+for f in tests/sample_basic.txt tests/sample_complex.txt tests/sample_constructs.txt tests/sample_mappings.txt; do
+    n=$(basename "$f" .txt)
+    "$PY" script2squirrel.py "$f" "$tmp/py/$n.nut" --report "$tmp/py/$n.report.json" > "$tmp/py/$n.stdout"
+    "$NATIVE" "$f" "$tmp/native/$n.nut" --report "$tmp/native/$n.report.json" > "$tmp/native/$n.stdout"
+    for s in nut report.json stdout; do
+        if ! diff -q "$tmp/py/$n.$s" "$tmp/native/$n.$s" >/dev/null; then
+            echo "PARITY FAIL $n.$s"; diff "$tmp/py/$n.$s" "$tmp/native/$n.$s" | head -10; fail=1
+        fi
+    done
+done
+
+"$PY" - "$tmp/large.txt" <<'PY'
+import sys
+out = ["script\n"]
+for i in range(4000):
+    out.append(f"monitor_event FactionTurnStart FactionType romans_julii\n"
+               f"    and I_TurnNumber >= {i % 200}\n"
+               f"    and I_CompareCounter c{i % 50} == {i % 5}\n"
+               f"    inc_counter c{i % 50} 1\n"
+               f"    console_command \"add_money {i % 1000}\"\n"
+               f"    historic_event EVENT_{i % 30}\n"
+               f"end_monitor\n")
+out.append("end_script\n")
+open(sys.argv[1], "w", encoding="utf-8").write("".join(out))
+PY
+"$PY" script2squirrel.py "$tmp/large.txt" "$tmp/py/large.nut" --report "$tmp/py/large.report.json" > "$tmp/py/large.stdout"
+"$NATIVE" "$tmp/large.txt" "$tmp/native/large.nut" --report "$tmp/native/large.report.json" > "$tmp/native/large.stdout"
+for s in nut report.json stdout; do
+    if ! diff -q "$tmp/py/large.$s" "$tmp/native/large.$s" >/dev/null; then
+        echo "PARITY FAIL large.$s"; fail=1
+    fi
+done
+
+python_time=$("$PY" - "$tmp/large.txt" <<'PY'
+import subprocess, sys, time
+start = time.perf_counter()
+subprocess.run([sys.executable, "script2squirrel.py", sys.argv[1], "/dev/null"], check=True, stdout=subprocess.DEVNULL)
+print(f"{(time.perf_counter() - start) * 1000:.0f}")
+PY
+)
+native_time=$("$PY" - "$tmp/large.txt" <<'PY'
+import subprocess, sys, time
+start = time.perf_counter()
+subprocess.run(["cpp/script2squirrel", sys.argv[1], "/dev/null"], check=True, stdout=subprocess.DEVNULL)
+print(f"{(time.perf_counter() - start) * 1000:.0f}")
+PY
+)
+echo "timing on 28k-line fixture: python ${python_time} ms, native ${native_time} ms"
+if [ "$fail" -ne 0 ]; then echo "PARITY FAILURES"; exit 1; fi
+echo "native/python parity OK"

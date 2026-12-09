@@ -14,3 +14,26 @@ jobs:
           python-version: "3.12"
       - name: Run structural converter tests
         run: python3 tests/run_tests.py
+
+  native-binary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install compilers
+        run: sudo apt-get update && sudo apt-get install -y g++ mingw-w64
+      - name: Build dependency-free binaries (Linux + Windows)
+        run: ./cpp/build.sh
+      - name: Build native test binary
+        run: g++ -O2 -std=c++17 cpp/script2squirrel.cpp -o cpp/script2squirrel
+      - name: Native/Python parity + benchmark
+        run: ./cpp/run_parity_tests.sh
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: script2squirrel-binaries
+          path: |
+            cpp/script2squirrel-linux-x86_64
+            cpp/script2squirrel-windows-x86_64.exe

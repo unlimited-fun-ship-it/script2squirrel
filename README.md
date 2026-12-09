@@ -7,6 +7,14 @@ Standalone tool (no REX/M2EX source dependency): converts a classic Total War
 (monitors, conditions, if/while blocks, counters, commands) and routing engine
 access through one small compatibility table.
 
+**Two implementations of the same converter:**
+- a **dependency-free native binary** (C++17, single translation unit, statically linked;
+  recommended for end users) — download it from
+  [Releases](https://github.com/unlimited-fun-ship-it/script2squirrel/releases) and run it;
+  nothing else to install.
+- a Python reference implementation (`script2squirrel.py`), used by the test suite and
+  parity checks. Both produce identical output and reports.
+
 **Status:** early prototype. The parser covers the classic RTW campaign-script grammar
 (including `for_each`, `while_not`, `holding_while` and `include_script`) and has been run
 against real vanilla and mod campaign scripts without parse failures; the Squirrel host
@@ -27,13 +35,62 @@ kept exactly, engine access goes through one compat table, and every unmapped it
 listed in the conversion report so the port can be finished incrementally instead of
 rewriting the whole script by hand.
 
-## Usage
+## Quick start (no dependencies)
+
+Download the standalone binary for your OS from
+[Releases](https://github.com/unlimited-fun-ship-it/script2squirrel/releases):
+
+- Windows: `script2squirrel-windows-x86_64.exe`
+- Linux: `script2squirrel-linux-x86_64` (statically linked; chmod +x it)
+
+```bat
+:: Windows
+script2squirrel-windows-x86_64.exe campaign_script.txt campaign_script.nut --report conversion.json
+```
+```sh
+# Linux
+./script2squirrel-linux-x86_64 campaign_script.txt campaign_script.nut --report conversion.json
+```
+
+No Python, runtime, DLLs or other dependencies are required. The binaries are statically
+linked single files.
+
+### CLI
+
+```sh
+script2squirrel campaign_script.txt campaign_script.nut --report conversion.json
+script2squirrel campaign_script.txt --check             # parse + coverage stats only
+script2squirrel campaign_script.txt out.nut --strict    # exit 2 if anything is unmapped
+script2squirrel campaign_script.txt out.nut --source-lines  # // file:line comments
+```
+
+(The Python reference works the same way: `python3 script2squirrel.py ...`.)
+
+### Performance
+
+Measured on a generated 56,000-line (1.9 MB) campaign script:
+
+| implementation | time |
+|---|---|
+| Python reference | ~0.36 s |
+| native C++ binary | ~0.10 s |
+
+The Python tool is already fast enough for any real campaign script; the native binary is
+mainly for zero-dependency distribution and is roughly 3–4× faster.
+
+### Build the native binary yourself
+
+```sh
+./cpp/build.sh        # Linux binary (+ Windows .exe if mingw-w64 is installed)
+```
+
+Requirements: a C++17 compiler (`g++`); optional `x86_64-w64-mingw32-g++` for the Windows
+build. The binary is statically linked and depends only on the OS.
+
+### Python reference
 
 ```sh
 python3 script2squirrel.py campaign_script.txt campaign_script.nut --report conversion.json
-python3 script2squirrel.py campaign_script.txt --check          # parse + coverage stats only
-python3 script2squirrel.py campaign_script.txt out.nut --strict  # exit 2 if anything is unmapped
-python3 script2squirrel.py campaign_script.txt out.nut --source-lines  # // file:line comments
 ```
 
 Copy `campaign_script_compat.nut` next to the generated script (or make it
