@@ -552,7 +552,7 @@ def convert(src: str, dst: str, report_json: Optional[str] = None, source_lines:
         fh.write(text)
     report = {
         "source": os.path.basename(src),
-        "output": dst,
+        "output": os.path.basename(dst),
         "source_lines": len(lines),
         "output_lines": text.count("\n"),
         "monitors": emitter.monitor_count,
