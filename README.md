@@ -7,13 +7,13 @@ Standalone tool (no REX/M2EX source dependency): converts a classic Total War
 (monitors, conditions, if/while blocks, counters, commands) and routing engine
 access through one small compatibility table.
 
-**Two implementations of the same converter:**
-- a **dependency-free native binary** (C++17, single translation unit, statically linked;
-  recommended for end users) — download it from
-  [Releases](https://github.com/unlimited-fun-ship-it/script2squirrel/releases) and run it;
-  nothing else to install.
+**Implementations of the same converter:**
+- **native binaries** (C++17, statically linked; recommended for end users) — CLI and a
+  **native GUI** for Windows and Linux, all from
+  [Releases](https://github.com/unlimited-fun-ship-it/script2squirrel/releases); no Python,
+  runtime, GUI toolkit or other install needed.
 - a Python reference implementation (`script2squirrel.py`), used by the test suite and
-  parity checks. Both produce identical output and reports.
+  parity checks. All produce identical output and reports.
 
 **Status:** early prototype. The parser covers the classic RTW campaign-script grammar
 (including `for_each`, `while_not`, `holding_while` and `include_script`) and has been run
@@ -34,6 +34,42 @@ This tool lets an existing campaign script move to that runtime in one pass: str
 kept exactly, engine access goes through one compat table, and every unmapped item is
 listed in the conversion report so the port can be finished incrementally instead of
 rewriting the whole script by hand.
+
+## Native GUI (bundled GUI library, no install)
+
+The GUI is built from the **vendored Dear ImGui** sources (MIT, compiled into the executable)
+with native platform backends — no GTK/Qt/.NET/Python/browser/runtime to install:
+
+- **Windows:** `script2squirrel-gui-windows-x86_64.exe` — real Win32 window (DirectX 11),
+  native Open/Save dialogs, drag-and-drop a `campaign_script.txt` onto the window.
+- **Linux (Linux Mint etc.):** `script2squirrel-gui-linux-x86_64` — native X11/OpenGL window
+  (the X11/OpenGL libraries are part of every desktop install), built-in file chooser,
+  no extra packages.
+
+![Linux GUI](docs/gui-linux.png)
+
+![Windows GUI](docs/gui-windows.png)
+
+GUI features: input/output browse (or native path fields), `// file:line` comments option,
+strict flag, Convert, Save report, Open output folder, conversion stats and the unmapped-item
+list. The GUI uses the same conversion core as the CLI (identical output).
+
+```sh
+# Linux: run the GUI (no arguments)
+chmod +x script2squirrel-gui-linux-x86_64
+./script2squirrel-gui-linux-x86_64
+
+# optional CLI-style prefill / auto-convert:
+./script2squirrel-gui-linux-x86_64 campaign_script.txt out.nut --auto
+```
+```bat
+:: Windows
+script2squirrel-gui-windows-x86_64.exe
+```
+
+The GUI library is bundled: `cpp/imgui/` (Dear ImGui, MIT; see `cpp/imgui/LICENSE.txt`).
+Build both GUIs with `./cpp/build.sh` (Linux needs `libx11-dev libgl1-mesa-dev`; the Windows
+GUI uses MinGW and OS DirectX DLLs only).
 
 ## Quick start (no dependencies)
 
