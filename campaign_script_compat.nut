@@ -77,6 +77,27 @@ M.trait = function(ctx, name, op, value) {
     return false;
 };
 
+M.isPlayerTurn = function(ctx) {
+    if (M.playerTurnHandler != null) return M.playerTurnHandler(ctx);
+    log("isPlayerTurn: no playerTurnHandler registered");
+    return false;
+};
+M.compareTreasury = function(ctx, op, value) {
+    if (M.treasuryHandler != null) return M.treasuryHandler(ctx, op, value);
+    log("compareTreasury: no treasuryHandler registered");
+    return false;
+};
+M.settlementOwner = function(ctx, settlement, faction) {
+    if (M.settlementOwnerHandler != null) return M.settlementOwnerHandler(ctx, settlement, faction);
+    log("settlementOwner: no settlementOwnerHandler registered: " + settlement + " -> " + faction);
+    return false;
+};
+M.settlementBuildingExists = function(ctx, building, op) {
+    if (M.settlementBuildingHandler != null) return M.settlementBuildingHandler(ctx, building, op);
+    log("settlementBuildingExists: no settlementBuildingHandler registered: " + building);
+    return false;
+};
+
 M.condition = function(ctx, text) {
     if (M.conditionHandler != null) return M.conditionHandler(ctx, text);
     log("unmapped condition (treated as false): " + text);
@@ -129,6 +150,23 @@ M.consoleCommand = function(line) {
     } catch (e) {
         log("consoleCommand (no host console): " + line);
     }
+};
+
+M.setFactionStanding = function(f1, f2, value) {
+    if (M.factionStandingHandler != null) { M.factionStandingHandler(f1, f2, value); return; }
+    log("setFactionStanding: no factionStandingHandler registered: " + f1 + " " + f2 + " " + value);
+};
+M.killCharacter = function(name) {
+    if (M.killCharacterHandler != null) { M.killCharacterHandler(name); return; }
+    log("killCharacter: no killCharacterHandler registered: " + name);
+};
+M.setEventCounter = function(name, value) {
+    M.setCounter(name, value);
+    if (M.eventCounterSetHandler != null) M.eventCounterSetHandler(name, value);
+};
+M.giveTrait = function(character, trait, value) {
+    if (M.giveTraitHandler != null) { M.giveTraitHandler(character, trait, value); return; }
+    log("giveTrait: no giveTraitHandler registered: " + character + " " + trait + " " + value);
 };
 
 M.command = function(line) {

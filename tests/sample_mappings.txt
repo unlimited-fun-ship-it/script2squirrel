@@ -1,0 +1,12 @@
+script
+monitor_event FactionTurnStart FactionType romans_julii
+    and I_IsPlayerTurn
+    and I_Treasury >= 1000
+    and I_SettlementOwner Rome romans_julii
+    and SettlementBuildingExists >= barracks
+    set_faction_standing romans_julii romans_senate 0.5
+    kill_character some_guy
+    set_event_counter my_event 1
+    give_trait some_guy GoodCommander 2
+end_monitor
+end_script

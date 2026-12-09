@@ -254,6 +254,7 @@ CONDITION_HEADS = {
     "i_hasancillary", "i_hasoffice", "i_issettlementowner", "i_isally", "i_war",
     "diplomacy", "i_treasury", "i_numunits", "i_numbuildings", "i_army", "i_navy",
     "i_trait", "i_ancillary", "i_eventcounter", "test", "not", "and", "or",
+    "i_isplayerturn", "i_treasury", "i_settlementowner", "settlementbuildingexists",
 }
 
 
@@ -375,8 +376,27 @@ class Emitter:
                                         if m:
                                             expr = f"CS.factionIsAlive({ctx}, {sq_string(m.group(1))})"
                                         else:
-                                            expr = f"CS.condition({ctx}, {sq_string(text)})"
-                                            self.note(cond.line, "unmapped-condition", text)
+                                            m = re.match(r"i_isplayerTurn", text, re.I)
+                                            if m:
+                                                expr = f"CS.isPlayerTurn({ctx})"
+                                            else:
+                                                m = re.match(r"i_treasury\s*(<=|>=|==|!=|<|>|=)\s*(\S+)", text, re.I)
+                                                if m:
+                                                    op = "==" if m.group(1) == "=" else m.group(1)
+                                                    expr = f"CS.compareTreasury({ctx}, {sq_string(op)}, {m.group(2)})"
+                                                else:
+                                                    m = re.match(r"i_settlementowner\s+(\S+)\s+(\S+)", text, re.I)
+                                                    if m:
+                                                        expr = f"CS.settlementOwner({ctx}, {sq_string(m.group(1))}, {sq_string(m.group(2))})"
+                                                    else:
+                                                        m = re.match(r"settlementbuildingexists\s*(<=|>=|==|!=|<|>|=)?\s*(\S+)", text, re.I)
+                                                        if m:
+                                                            op = m.group(1) or ">="
+                                                            op = "==" if op == "=" else op
+                                                            expr = f"CS.settlementBuildingExists({ctx}, {sq_string(m.group(2))}, {sq_string(op)})"
+                                                        else:
+                                                            expr = f"CS.condition({ctx}, {sq_string(text)})"
+                                                            self.note(cond.line, "unmapped-condition", text)
         return f"!({expr})" if neg else expr
 
     def combine_conditions(self, conditions: list[Condition]) -> str:
@@ -431,6 +451,22 @@ class Emitter:
             return f"CS.consoleCommand({sq_string(args)});"
         if name in ("historic_event",):
             return f"CS.historicEvent({sq_string(args)});"
+        if name in ("set_faction_standing",):
+            w = args.split()
+            if len(w) >= 3:
+                return f"CS.setFactionStanding({sq_string(w[0])}, {sq_string(w[1])}, {w[2]});"
+        if name in ("kill_character",):
+            w = args.split()
+            if w:
+                return f"CS.killCharacter({sq_string(w[0])});"
+        if name in ("set_event_counter",):
+            w = args.split()
+            if len(w) >= 2:
+                return f"CS.setEventCounter({sq_string(w[0])}, {w[1]});"
+        if name in ("give_trait",):
+            w = args.split()
+            if len(w) >= 3:
+                return f"CS.giveTrait({sq_string(w[0])}, {sq_string(w[1])}, {w[2]});"
         if name in BLOCK_COMMANDS and cmd.block:
             fields = ", ".join(sq_string(l.text) for l in cmd.block)
             return f"CS.commandBlock({sq_string(name)}, {{ {fields} }});"

@@ -48,8 +48,9 @@ local CS = import("campaign_script_compat.nut");
 - `script` / `end_script`, comments (input comments are dropped; the report
   records line numbers instead)
 - `monitor_event <Event>` and `monitor_conditions` → `CS.onEvent` / `CS.onConditions`
-- condition lines (`and` / `or` / `not`), including `I_CompareCounter`,
-  `FactionType`, `Trait` mappings; anything else becomes
+- condition lines (`and` / `or` / `not`), including explicit mappings for
+  `I_CompareCounter`, `FactionType`, `Trait`, `I_IsPlayerTurn`, `I_Treasury`,
+  `I_SettlementOwner`, `SettlementBuildingExists`, `EventCounter`; anything else becomes
   `CS.condition(ctx, "...")` and is listed in the report
 - `if` / `if_not` / `while` / `while_not` → Squirrel `if` / `while` (with negated condition)
 - `holding_while` → `CS.holdingWhile(...)` (all iterations run immediately, with a 1,000,000 cap)
@@ -57,7 +58,8 @@ local CS = import("campaign_script_compat.nut");
 - `include_script` → **inlined at conversion time**, paths relative to the including file;
   included files are listed in the report
 - counters (`declare_counter`, `inc_counter`, `set_counter`) → compat counter store
-- `console_command`, `historic_event`, and braced block commands
+- `console_command`, `historic_event`, explicit `set_faction_standing`,
+  `kill_character`, `set_event_counter`, `give_trait`, and braced block commands
   (`spawn_army { ... }` etc.) → `CS.commandBlock(...)`; unknown commands →
   `CS.command("...")` and are listed in the report
 - `terminate_monitor`, `terminate_script`, `wait_monitors`, `break`, `return`

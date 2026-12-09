@@ -24,6 +24,16 @@ CASES = [
         'CS.onConditions(function(ctx) {',
         'if (!(CS.compareCounter("Threshold", "==", 1))) {',
     ], 1),
+    ('sample_mappings.txt', [
+        'CS.isPlayerTurn(ctx)',
+        'CS.compareTreasury(ctx, ">=", 1000)',
+        'CS.settlementOwner(ctx, "Rome", "romans_julii")',
+        'CS.settlementBuildingExists(ctx, "barracks", ">=")',
+        'CS.setFactionStanding("romans_julii", "romans_senate", 0.5);',
+        'CS.killCharacter("some_guy");',
+        'CS.setEventCounter("my_event", 1);',
+        'CS.giveTrait("some_guy", "GoodCommander", 2);',
+    ], 0),
     ('sample_constructs.txt', [
         'CS.forEach("settlement", "faction", "romans_julii", function(item, ctx) {',
         'while (!(CS.compareCounter("BuildCounter", ">=", 3))) {',
