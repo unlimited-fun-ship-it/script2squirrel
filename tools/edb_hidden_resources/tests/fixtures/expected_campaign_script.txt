@@ -1,0 +1,8 @@
+monitor_event SettlementTurnStart
+    and HasHiddenResource sparta
+    and HasResource iron
+    and HasHiddenResource ITALIA
+    and HasHiddenResource briton
+    ; HasResource rome in a comment
+    and "HasResource sparta in a string"
+end_monitor

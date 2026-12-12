@@ -1,0 +1,9 @@
+; synthetic EDB fixture for the hidden-resource tool
+; a related but different line must not be read as the global list
+hidden_resources sparta rome italia
+hidden_resources briton italia ; duplicate and trailing comment
+; hidden_resources commented_out
+tags
+{
+    one_market
+}
