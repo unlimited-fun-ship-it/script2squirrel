@@ -3,6 +3,9 @@ monitor_event SettlementTurnStart
     and HasResource iron
     and HasHiddenResource ITALIA
     and HasHiddenResource briton
+    and HasHiddenResource nobuild
+    and HasHiddenResource aor_galato-thracian
+    and HasResource gold
     ; HasResource rome in a comment
     and "HasResource sparta in a string"
 end_monitor

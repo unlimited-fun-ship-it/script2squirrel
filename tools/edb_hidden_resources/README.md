@@ -2,26 +2,28 @@
 
 Small standalone C++17 utility for the RR → REX scripting gap.
 
-- Reads the `hidden_resources` declaration from an
-  `export_descr_buildings.txt`.
-- Lists those resource names.
-- Optionally rewrites a campaign script so that:
+It reads RR hidden resources from either or both of:
 
-  ```text
-  HasResource <hidden_resource>
-  ```
+- the classic `hidden_resources` line in `export_descr_buildings.txt`
+- `descr_sm_resources.txt` entries with `"subtype": "hidden"` (used by RIS 0.7)
 
-  becomes
+It can list them, and optionally rewrite a campaign script so that:
 
-  ```text
-  HasHiddenResource <hidden_resource>
-  ```
+```text
+HasResource <hidden_resource>
+```
 
-  This is needed because Rome Remastered's `HasResource` accepts hidden
-  resources, while REX has a separate `HasHiddenResource` condition.
-  `HasResource` for trade resources is left unchanged.
+becomes
 
-It is a preprocessing utility; it does **not** convert a full RR campaign
+```text
+HasHiddenResource <hidden_resource>
+```
+
+Rome Remastered's `HasResource` accepts hidden resources; REX has a separate
+`HasHiddenResource` condition. `HasResource` for ordinary trade resources is
+left unchanged.
+
+This is a preprocessing utility; it does **not** convert a full RR campaign
 script to Squirrel. Run the rewritten script through the RR → REX/Squirrel
 pipeline afterward.
 
@@ -33,44 +35,46 @@ make
 
 ## Usage
 
-List hidden resources:
+List hidden resources from an EDB:
 
 ```sh
 ./edb_hidden_resources --edb /path/to/data/export_descr_buildings.txt --list
 ```
 
-Rewrite a script to a file:
+List hidden resources from a Remastered resource file:
+
+```sh
+./edb_hidden_resources --resources /path/to/data/descr_sm_resources.txt --list
+```
+
+Both sources are merged if both are given:
 
 ```sh
 ./edb_hidden_resources \
   --edb /path/to/data/export_descr_buildings.txt \
+  --resources /path/to/data/descr_sm_resources.txt \
   --script /path/to/campaign_script.txt \
   --output campaign_script.rex.txt
 ```
 
-Write the rewritten script to stdout:
-
-```sh
-./edb_hidden_resources --edb ... --script ... > campaign_script.rex.txt
-```
-
-`--quiet` suppresses the `hidden resources: N; HasResource rewrites: M`
-summary on stderr.
+With `--script` and no `--output`, the rewritten script goes to stdout. A
+summary goes to stderr unless `--quiet` is used.
 
 ## Behaviour
 
 - The EDB parser looks for lines whose first token is `hidden_resources`;
   comments after `;` are ignored.
-- Multiple `hidden_resources` lines are merged.
-- Matching is case-insensitive for both resource names and the `HasResource`
-  token.
+- The `descr_sm_resources.txt` parser finds resource objects whose
+  `"subtype"` is `"hidden"`; comments and quoted strings are handled.
+- Multiple sources are merged in order, case-insensitively.
+- Matching is case-insensitive for resource names and `HasResource`.
 - Comments and quoted strings in the script are not modified.
 - Line endings are preserved.
-- Resource names not present in the EDB list are left as `HasResource`.
+- Resource names not in the hidden set are left as `HasResource`.
 
-This utility only handles `hidden_resources`; it does not validate the rest of
-the EDB and does not know whether a resource is a trade resource. That is
-exactly why the EDB list is required.
+This utility does not validate the rest of the EDB or resource file, and it
+does not know which resources are trade resources. That is exactly why the
+hidden-resource declarations are required.
 
 ## Tests
 
@@ -78,16 +82,12 @@ exactly why the EDB list is required.
 make test
 ```
 
-The fixture is synthetic; no game files are included.
+The fixtures are synthetic; no game files are included.
 
 ## Limits
 
 - One utility, one job: it maps `HasResource` to `HasHiddenResource`, not every
   RR/REX condition difference.
-- The EDB must contain the usual global `hidden_resources` line; a missing line
-  produces a warning and no rewrites.
-- Some RR mods (e.g. RIS) instead declare hidden resources in
-  `descr_sm_resources.txt` with `"subtype": "hidden"`. This tool intentionally
-  reads only the EDB declaration requested; a separate resource-file reader
-  would be needed for that layout.
+- A missing declaration produces a warning and no matching rewrites from that
+  source.
 - Native plugins/scripts built around this should be single-player only.

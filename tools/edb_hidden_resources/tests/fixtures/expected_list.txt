@@ -2,3 +2,6 @@ sparta
 rome
 italia
 briton
+nobuild
+island_settlement
+aor_galato-thracian

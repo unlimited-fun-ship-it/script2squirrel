@@ -1,0 +1,28 @@
+;; synthetic RR-style resource file
+"resources":
+[
+    "gold":
+    {
+        "subtype": "mineable",
+        "quantity models":
+        {
+            "data/models_strat/resource_mine.CAS": 1,
+        },
+    },
+    "nobuild":
+    {
+        "subtype": "hidden",
+    },
+    "island_settlement":
+    {
+        "subtype": "hidden",
+    },
+    "aor_galato-thracian":
+    {
+        "subtype": "hidden",
+    },
+    "iron":
+    {
+        "subtype": "none",
+    },
+]

@@ -19,6 +19,7 @@ namespace {
 
 struct Options {
     fs::path edb;
+    fs::path resources;
     fs::path script;
     fs::path output;
     bool list = false;
@@ -86,27 +87,103 @@ std::vector<std::string> tokens(const std::string& line) {
     return out;
 }
 
-HiddenResources read_hidden_resources(const fs::path& path) {
-    HiddenResources result;
-    std::string text = read_file(path);
+void add_hidden(HiddenResources& result, std::string name) {
+    while (!name.empty() && (name.back() == ',' || name.back() == ';')) name.pop_back();
+    if (name.empty()) return;
+    const std::string key = lower_ascii(name);
+    if (result.lower.insert(key).second) result.ordered.push_back(name);
+}
+
+void merge_hidden(HiddenResources& into, const HiddenResources& from) {
+    for (const auto& name : from.ordered) add_hidden(into, name);
+}
+
+std::string erase_bom(std::string text) {
     if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
         static_cast<unsigned char>(text[1]) == 0xBB &&
         static_cast<unsigned char>(text[2]) == 0xBF) {
         text.erase(0, 3);
     }
+    return text;
+}
+
+HiddenResources read_hidden_resources(const fs::path& path) {
+    HiddenResources result;
+    std::string text = erase_bom(read_file(path));
     for (std::string line : split_lines(text)) {
         // EDB comments start at ';' and run to end of line.
         const auto semi = line.find(';');
         if (semi != std::string::npos) line.erase(semi);
         const auto toks = tokens(line);
         if (toks.empty() || lower_ascii(toks[0]) != "hidden_resources") continue;
-        for (std::size_t i = 1; i < toks.size(); ++i) {
-            std::string name = toks[i];
-            while (!name.empty() && (name.back() == ',' || name.back() == ';')) name.pop_back();
-            if (name.empty()) continue;
-            const std::string key = lower_ascii(name);
-            if (result.lower.insert(key).second) result.ordered.push_back(name);
+        for (std::size_t i = 1; i < toks.size(); ++i) add_hidden(result, toks[i]);
+    }
+    return result;
+}
+
+// Remove ';' comments outside quoted strings, preserving newlines.
+std::string strip_semicolon_comments(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    char quote = 0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quote) {
+            out.push_back(c);
+            if (c == '\\' && i + 1 < text.size()) {
+                out.push_back(text[++i]);
+            } else if (c == quote) {
+                quote = 0;
+            }
+            continue;
         }
+        if (c == '"' || c == '\'') {
+            quote = c;
+            out.push_back(c);
+        } else if (c == ';') {
+            while (i + 1 < text.size() && text[i + 1] != '\n') ++i;
+            if (i + 1 < text.size()) out.push_back('\n');
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+std::size_t matching_brace(const std::string& text, std::size_t open) {
+    int depth = 0;
+    char quote = 0;
+    for (std::size_t i = open; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quote) {
+            if (c == '\\') {
+                ++i;
+            } else if (c == quote) {
+                quote = 0;
+            }
+        } else if (c == '"' || c == '\'') {
+            quote = c;
+        } else if (c == '{') {
+            ++depth;
+        } else if (c == '}') {
+            if (--depth == 0) return i;
+        }
+    }
+    return std::string::npos;
+}
+
+HiddenResources read_hidden_resources_from_sm_resources(const fs::path& path) {
+    HiddenResources result;
+    const std::string text = strip_semicolon_comments(erase_bom(read_file(path)));
+    static const std::regex key_re("\"([A-Za-z0-9_.-]+)\"\\s*:\\s*\\{");
+    static const std::regex hidden_re("\"subtype\"\\s*:\\s*\"hidden\"",
+                                      std::regex::icase);
+    for (std::sregex_iterator it(text.begin(), text.end(), key_re), end; it != end; ++it) {
+        const std::size_t open = static_cast<std::size_t>(it->position() + it->length() - 1);
+        const std::size_t close = matching_brace(text, open);
+        if (close == std::string::npos) continue;
+        const std::string body = text.substr(open, close - open + 1);
+        if (std::regex_search(body, hidden_re)) add_hidden(result, (*it)[1].str());
     }
     return result;
 }
@@ -220,18 +297,21 @@ RewriteResult rewrite_script(const std::string& text, const HiddenResources& hid
 
 void print_usage(std::ostream& os) {
     os <<
-        "edb_hidden_resources - read EDB hidden_resources and map RR HasResource conditions\n\n"
+        "edb_hidden_resources - read RR hidden resources and map HasResource conditions\n\n"
         "Usage:\n"
         "  edb_hidden_resources --edb <export_descr_buildings.txt> [--list]\n"
-        "  edb_hidden_resources --edb <export_descr_buildings.txt> --script <campaign_script.txt>\n"
-        "                       [--output <file>] [--quiet]\n\n"
+        "  edb_hidden_resources --resources <descr_sm_resources.txt> [--list]\n"
+        "  edb_hidden_resources --edb <export_descr_buildings.txt> --resources <descr_sm_resources.txt>\n"
+        "                       --script <campaign_script.txt> [--output <file>] [--quiet]\n\n"
+        "At least one of --edb or --resources is required. Both are merged.\n\n"
         "Options:\n"
-        "  --edb PATH      export_descr_buildings.txt to read\n"
-        "  --list          print hidden_resources, one per line\n"
-        "  --script PATH   campaign script to rewrite\n"
-        "  --output PATH   write rewritten script here (default: stdout)\n"
-        "  --quiet         suppress the summary on stderr\n"
-        "  -h, --help      show this help\n";
+        "  --edb PATH        export_descr_buildings.txt (classic hidden_resources line)\n"
+        "  --resources PATH  descr_sm_resources.txt (RR \"subtype\": \"hidden\")\n"
+        "  --list            print hidden resources, one per line\n"
+        "  --script PATH     campaign script to rewrite\n"
+        "  --output PATH     write rewritten script here (default: stdout)\n"
+        "  --quiet           suppress the summary on stderr\n"
+        "  -h, --help        show this help\n";
 }
 
 Options parse_args(int argc, char** argv) {
@@ -247,6 +327,8 @@ Options parse_args(int argc, char** argv) {
             std::exit(0);
         } else if (arg == "--edb") {
             opt.edb = need_value("--edb");
+        } else if (arg == "--resources") {
+            opt.resources = need_value("--resources");
         } else if (arg == "--script") {
             opt.script = need_value("--script");
         } else if (arg == "--output") {
@@ -259,7 +341,9 @@ Options parse_args(int argc, char** argv) {
             throw std::runtime_error("unknown option: " + arg);
         }
     }
-    if (opt.edb.empty()) throw std::runtime_error("--edb is required");
+    if (opt.edb.empty() && opt.resources.empty()) {
+        throw std::runtime_error("at least one of --edb or --resources is required");
+    }
     return opt;
 }
 
@@ -268,9 +352,20 @@ Options parse_args(int argc, char** argv) {
 int main(int argc, char** argv) {
     try {
         Options opt = parse_args(argc, argv);
-        HiddenResources hidden = read_hidden_resources(opt.edb);
-        if (hidden.ordered.empty()) {
-            std::cerr << "warning: no hidden_resources line found in " << opt.edb << "\n";
+        HiddenResources hidden;
+        if (!opt.edb.empty()) {
+            const HiddenResources edb = read_hidden_resources(opt.edb);
+            if (edb.ordered.empty()) {
+                std::cerr << "warning: no hidden_resources line found in " << opt.edb << "\n";
+            }
+            merge_hidden(hidden, edb);
+        }
+        if (!opt.resources.empty()) {
+            const HiddenResources res = read_hidden_resources_from_sm_resources(opt.resources);
+            if (res.ordered.empty()) {
+                std::cerr << "warning: no hidden resources found in " << opt.resources << "\n";
+            }
+            merge_hidden(hidden, res);
         }
 
         if (opt.list || opt.script.empty()) {
