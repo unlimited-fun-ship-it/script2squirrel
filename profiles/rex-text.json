@@ -1,0 +1,11 @@
+{
+  "id": "rex-text",
+  "label": "REX campaign text",
+  "family": "text-script",
+  "version": "current",
+  "parse": false,
+  "emit": false,
+  "status": "planned",
+  "requires_data": [],
+  "notes": "REX text-token differences and extensions are not yet profiled."
+}

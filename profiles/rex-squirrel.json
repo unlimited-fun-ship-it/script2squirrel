@@ -1,0 +1,11 @@
+{
+  "id": "rex-squirrel",
+  "label": "REX Squirrel module",
+  "family": "squirrel",
+  "version": "current",
+  "parse": false,
+  "emit": true,
+  "status": "implemented",
+  "requires_data": [],
+  "notes": "Current emitter target, used through campaign_script_compat.nut."
+}

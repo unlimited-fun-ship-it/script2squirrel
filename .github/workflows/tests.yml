@@ -14,6 +14,8 @@ jobs:
           python-version: "3.12"
       - name: Run structural converter tests
         run: python3 tests/run_tests.py
+      - name: Validate format profiles
+        run: python3 tests/test_profiles.py
       - name: Test EDB hidden-resource utility
         run: ./tools/edb_hidden_resources/tests/run_tests.sh
 

@@ -28,6 +28,19 @@ binding (`campaign_script_compat.nut`) is a documented shim, so unmapped command
 are reported and kept as calls rather than silently dropped. There is no real engine host
 integration yet (see "Known limitations").
 
+## Architecture and format profiles
+
+The repository is moving toward one canonical IR with per-format profiles
+rather than pairwise converters. See:
+
+- [docs/architecture.md](docs/architecture.md)
+- [profiles/README.md](profiles/README.md)
+- [tests/matrix/README.md](tests/matrix/README.md)
+
+Current status: `rtw-text -> rex-squirrel` is implemented; the other profiles
+are metadata/planned. `tools/edb_hidden_resources` supplies hidden-resource
+data for the future RR → REX mapping.
+
 Related projects:
 - [rex-squirrel-guide](https://github.com/unlimited-fun-ship-it/rex-squirrel-guide) — Squirrel/Quirrel scripting guide for the REX community patch.
 - [squirrel-api-documentation](https://github.com/unlimited-fun-ship-it/squirrel-api-documentation) — Squirrel/Quirrel API documentation parser.

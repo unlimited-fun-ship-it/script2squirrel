@@ -1,0 +1,11 @@
+{
+  "id": "rtw-alex-text",
+  "label": "Rome: Total War Alexander campaign text",
+  "family": "text-script",
+  "version": "1.9",
+  "parse": false,
+  "emit": false,
+  "status": "planned",
+  "requires_data": [],
+  "notes": "Alexander-specific tokens and semantics still need a profile."
+}

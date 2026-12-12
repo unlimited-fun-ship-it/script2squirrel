@@ -1,0 +1,11 @@
+{
+  "id": "rtw-bi-text",
+  "label": "Rome: Total War Barbarian Invasion campaign text",
+  "family": "text-script",
+  "version": "1.6",
+  "parse": false,
+  "emit": false,
+  "status": "planned",
+  "requires_data": [],
+  "notes": "BI-specific tokens and semantics still need a profile."
+}

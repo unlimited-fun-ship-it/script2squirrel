@@ -1,0 +1,14 @@
+{
+  "id": "rr-text",
+  "label": "Rome Remastered campaign text",
+  "family": "text-script",
+  "version": "0.7",
+  "parse": false,
+  "emit": false,
+  "status": "planned",
+  "requires_data": [
+    "export_descr_buildings.txt",
+    "descr_sm_resources.txt"
+  ],
+  "notes": "RR-only commands/conditions/events and hidden-resource mapping still need a profile and data context."
+}
