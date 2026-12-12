@@ -2,8 +2,9 @@
 
 > **Repository rename:** this project is now
 > [`totalwar-script-converter`](https://github.com/unlimited-fun-ship-it/totalwar-script-converter).
-> The existing CLI, GUI and Python entry points are still named `script2squirrel`
-> for compatibility; binary renames will be a separate release change.
+> The canonical CLI/binary names are now `totalwar-script-converter` /
+> `totalwar_script_converter.py`. The old `script2squirrel` entry points and
+> binary names remain as compatibility aliases for this transition release.
 
 [![tests](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/actions/workflows/tests.yml/badge.svg)](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/actions/workflows/tests.yml)
 
@@ -17,7 +18,7 @@ access through one small compatibility table.
   **native GUI** for Windows and Linux, all from
   [Releases](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/releases); no Python,
   runtime, GUI toolkit or other install needed.
-- a Python reference implementation (`script2squirrel.py`), used by the test suite and
+- a Python reference implementation (`totalwar_script_converter.py`), used by the test suite and
   parity checks. All produce identical output and reports.
 
 **Status:** early prototype. The parser covers the classic RTW campaign-script grammar
@@ -45,9 +46,9 @@ rewriting the whole script by hand.
 The GUI is built from the **vendored Dear ImGui** sources (MIT, compiled into the executable)
 with native platform backends — no GTK/Qt/.NET/Python/browser/runtime to install:
 
-- **Windows:** `script2squirrel-gui-windows-x86_64.exe` — real Win32 window (DirectX 11),
+- **Windows:** `totalwar-script-converter-gui-windows-x86_64.exe` — real Win32 window (DirectX 11),
   native Open/Save dialogs, drag-and-drop a `campaign_script.txt` onto the window.
-- **Linux (Linux Mint etc.):** `script2squirrel-gui-linux-x86_64` — native X11/OpenGL window
+- **Linux (Linux Mint etc.):** `totalwar-script-converter-gui-linux-x86_64` — native X11/OpenGL window
   (the X11/OpenGL libraries are part of every desktop install), built-in file chooser,
   no extra packages.
 
@@ -62,15 +63,15 @@ conversion core as the CLI (identical output).
 
 ```sh
 # Linux: run the GUI (no arguments)
-chmod +x script2squirrel-gui-linux-x86_64
-./script2squirrel-gui-linux-x86_64
+chmod +x totalwar-script-converter-gui-linux-x86_64
+./totalwar-script-converter-gui-linux-x86_64
 
 # optional CLI-style prefill / auto-convert:
-./script2squirrel-gui-linux-x86_64 campaign_script.txt out.nut --auto
+./totalwar-script-converter-gui-linux-x86_64 campaign_script.txt out.nut --auto
 ```
 ```bat
 :: Windows
-script2squirrel-gui-windows-x86_64.exe
+totalwar-script-converter-gui-windows-x86_64.exe
 ```
 
 The GUI library is bundled: `cpp/imgui/` (Dear ImGui, MIT; see `cpp/imgui/LICENSE.txt`).
@@ -82,16 +83,19 @@ GUI uses MinGW and OS DirectX DLLs only).
 Download the standalone binary for your OS from
 [Releases](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/releases):
 
-- Windows: `script2squirrel-windows-x86_64.exe`
-- Linux: `script2squirrel-linux-x86_64` (statically linked; chmod +x it)
+- Windows: `totalwar-script-converter-windows-x86_64.exe`
+- Linux: `totalwar-script-converter-linux-x86_64` (statically linked; chmod +x it)
+
+The legacy `script2squirrel` names are also shipped as aliases for this
+transition release.
 
 ```bat
 :: Windows
-script2squirrel-windows-x86_64.exe campaign_script.txt campaign_script.nut --report conversion.json
+totalwar-script-converter-windows-x86_64.exe campaign_script.txt campaign_script.nut --report conversion.json
 ```
 ```sh
 # Linux
-./script2squirrel-linux-x86_64 campaign_script.txt campaign_script.nut --report conversion.json
+./totalwar-script-converter-linux-x86_64 campaign_script.txt campaign_script.nut --report conversion.json
 ```
 
 No Python, runtime, DLLs or other dependencies are required. The binaries are statically
@@ -100,19 +104,19 @@ linked single files.
 ### CLI
 
 ```sh
-script2squirrel campaign_script.txt campaign_script.nut --report conversion.json
-script2squirrel campaign_script.txt --check             # parse + coverage stats only
-script2squirrel campaign_script.txt out.nut --strict    # exit 2 if anything is unmapped
-script2squirrel campaign_script.txt out.nut --source-lines  # // file:line comments
-script2squirrel campaign_script.txt out.nut --optimize    # optional safe optimization pass
-script2squirrel campaign_script.txt out.nut --aggressive  # aggressive (implies --optimize)
-script2squirrel campaign_script.txt out.nut --suggest-factoring  # detect parameterizable monitors
-script2squirrel campaign_script.txt out.nut --factor-helpers      # emit helper functions + calls
-script2squirrel --check-updates                             # check GitHub for a newer release
-script2squirrel --version
+totalwar-script-converter campaign_script.txt campaign_script.nut --report conversion.json
+totalwar-script-converter campaign_script.txt --check             # parse + coverage stats only
+totalwar-script-converter campaign_script.txt out.nut --strict    # exit 2 if anything is unmapped
+totalwar-script-converter campaign_script.txt out.nut --source-lines  # // file:line comments
+totalwar-script-converter campaign_script.txt out.nut --optimize    # optional safe optimization pass
+totalwar-script-converter campaign_script.txt out.nut --aggressive  # aggressive (implies --optimize)
+totalwar-script-converter campaign_script.txt out.nut --suggest-factoring  # detect parameterizable monitors
+totalwar-script-converter campaign_script.txt out.nut --factor-helpers      # emit helper functions + calls
+totalwar-script-converter --check-updates                             # check GitHub for a newer release
+totalwar-script-converter --version
 ```
 
-(The Python reference works the same way: `python3 script2squirrel.py ...`.)
+(The Python reference works the same way: `python3 totalwar_script_converter.py ...`.)
 
 ### Performance
 
@@ -142,7 +146,7 @@ build. The binary is statically linked and depends only on the OS.
 ### Python reference
 
 ```sh
-python3 script2squirrel.py campaign_script.txt campaign_script.nut --report conversion.json
+python3 totalwar_script_converter.py campaign_script.txt campaign_script.nut --report conversion.json
 ```
 
 Copy `campaign_script_compat.nut` next to the generated script (or make it
@@ -267,10 +271,10 @@ incremental (implement helpers in `campaign_script_compat.nut` over time).
 ## Conversion report
 
 ```sh
-python3 script2squirrel.py campaign_script.txt campaign_script.nut --report conversion.json
-python3 script2squirrel.py campaign_script.txt --check          # parse + coverage stats only
-python3 script2squirrel.py campaign_script.txt out.nut --strict  # exit 2 if anything is unmapped
-python3 script2squirrel.py campaign_script.txt out.nut --source-lines  # // file:line comments
+python3 totalwar_script_converter.py campaign_script.txt campaign_script.nut --report conversion.json
+python3 totalwar_script_converter.py campaign_script.txt --check          # parse + coverage stats only
+python3 totalwar_script_converter.py campaign_script.txt out.nut --strict  # exit 2 if anything is unmapped
+python3 totalwar_script_converter.py campaign_script.txt out.nut --source-lines  # // file:line comments
 ```
 
 `conversion.json` lists every unmapped condition/command with its source line, plus

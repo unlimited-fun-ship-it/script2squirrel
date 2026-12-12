@@ -1,7 +1,7 @@
 // edb_hidden_resources - read hidden_resources from export_descr_buildings.txt
 // and map Rome Remastered HasResource conditions to REX HasHiddenResource.
 //
-// Standalone C++17. No dependency on the script2squirrel converter.
+// Standalone C++17. No dependency on the totalwar-script-converter converter.
 
 #include <algorithm>
 #include <cctype>

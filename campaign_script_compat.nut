@@ -1,5 +1,5 @@
 // campaign_script_compat.nut
-// Runtime bridge used by scripts generated with script2squirrel.
+// Runtime bridge used by scripts generated with totalwar-script-converter.
 //
 // It keeps generated scripts portable: all engine access goes through this one
 // table. Replace the TODO bodies with your host API (M2EX EOP, a future REX
@@ -22,7 +22,7 @@ M.consoleHandler = null;
 
 local function log(msg) {
     if (M.logHandler != null) { M.logHandler(msg); return; }
-    try { M2TWEOP.callConsole("log", msg); } catch (e) { print("[script2squirrel] " + msg + "\n"); }
+    try { M2TWEOP.callConsole("log", msg); } catch (e) { print("[totalwar-script-converter] " + msg + "\n"); }
 }
 
 M.setLogHandler = function(fn) { M.logHandler = fn; };

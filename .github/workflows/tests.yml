@@ -31,7 +31,7 @@ jobs:
       - name: Build CLI + GUI binaries (bundled Dear ImGui)
         run: ./cpp/build.sh
       - name: Build native CLI test binary
-        run: g++ -O2 -std=c++17 cpp/script2squirrel.cpp -o cpp/script2squirrel
+        run: g++ -O2 -std=c++17 cpp/totalwar_script_converter.cpp -o cpp/totalwar-script-converter
       - name: Native/Python parity + benchmark
         run: ./cpp/run_parity_tests.sh
       - name: Linux GUI headless smoke test
@@ -41,6 +41,12 @@ jobs:
         with:
           name: totalwar-script-converter-binaries
           path: |
+            cpp/totalwar-script-converter-linux-x86_64
+            cpp/totalwar-script-converter-windows-x86_64.exe
+            cpp/totalwar-script-converter-gui-linux-x86_64
+            cpp/totalwar-script-converter-gui-windows-x86_64.exe
+            cpp/script2squirrel
+            cpp/script2squirrel.exe
             cpp/script2squirrel-linux-x86_64
             cpp/script2squirrel-windows-x86_64.exe
             cpp/script2squirrel-gui-linux-x86_64

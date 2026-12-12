@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 PY=python3
-NATIVE=cpp/script2squirrel
+NATIVE=cpp/totalwar-script-converter
 [ -x "$NATIVE" ] || { echo "build the native binary first: cpp/build.sh"; exit 1; }
 
 tmp=$(mktemp -d)
@@ -16,7 +16,7 @@ for f in tests/sample_basic.txt tests/sample_complex.txt tests/sample_constructs
     n=$(basename "$f" .txt)
     for mode in "" "--optimize" "--aggressive" "--factor-helpers"; do
         tag="$n${mode:+_opt}"
-        "$PY" script2squirrel.py "$f" "$tmp/py/$tag.nut" --report "$tmp/py/$tag.report.json" $mode > "$tmp/py/$tag.stdout"
+        "$PY" totalwar_script_converter.py "$f" "$tmp/py/$tag.nut" --report "$tmp/py/$tag.report.json" $mode > "$tmp/py/$tag.stdout"
         "$NATIVE" "$f" "$tmp/native/$tag.nut" --report "$tmp/native/$tag.report.json" $mode > "$tmp/native/$tag.stdout"
         for s in nut report.json stdout; do
             if ! diff -q "$tmp/py/$tag.$s" "$tmp/native/$tag.$s" >/dev/null; then
@@ -40,7 +40,7 @@ for i in range(4000):
 out.append("end_script\n")
 open(sys.argv[1], "w", encoding="utf-8").write("".join(out))
 PY
-"$PY" script2squirrel.py "$tmp/large.txt" "$tmp/py/large.nut" --report "$tmp/py/large.report.json" > "$tmp/py/large.stdout"
+"$PY" totalwar_script_converter.py "$tmp/large.txt" "$tmp/py/large.nut" --report "$tmp/py/large.report.json" > "$tmp/py/large.stdout"
 "$NATIVE" "$tmp/large.txt" "$tmp/native/large.nut" --report "$tmp/native/large.report.json" > "$tmp/native/large.stdout"
 for s in nut report.json stdout; do
     if ! diff -q "$tmp/py/large.$s" "$tmp/native/large.$s" >/dev/null; then
@@ -51,14 +51,14 @@ done
 python_time=$("$PY" - "$tmp/large.txt" <<'PY'
 import subprocess, sys, time
 start = time.perf_counter()
-subprocess.run([sys.executable, "script2squirrel.py", sys.argv[1], "/dev/null"], check=True, stdout=subprocess.DEVNULL)
+subprocess.run([sys.executable, "totalwar_script_converter.py", sys.argv[1], "/dev/null"], check=True, stdout=subprocess.DEVNULL)
 print(f"{(time.perf_counter() - start) * 1000:.0f}")
 PY
 )
 native_time=$("$PY" - "$tmp/large.txt" <<'PY'
 import subprocess, sys, time
 start = time.perf_counter()
-subprocess.run(["cpp/script2squirrel", sys.argv[1], "/dev/null"], check=True, stdout=subprocess.DEVNULL)
+subprocess.run(["cpp/totalwar-script-converter", sys.argv[1], "/dev/null"], check=True, stdout=subprocess.DEVNULL)
 print(f"{(time.perf_counter() - start) * 1000:.0f}")
 PY
 )

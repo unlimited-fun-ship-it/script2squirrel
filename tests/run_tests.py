@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Structural tests for script2squirrel. No Squirrel interpreter required."""
+"""Structural tests for totalwar-script-converter. No Squirrel interpreter required."""
 import pathlib, subprocess, sys, json, re
 
 HERE = pathlib.Path(__file__).resolve().parent
-TOOL = HERE.parent / 'script2squirrel.py'
+TOOL = HERE.parent / 'totalwar_script_converter.py'
 
 CASES = [
     ('sample_basic.txt', [
@@ -54,6 +54,15 @@ def balanced(text):
     return not stack
 
 failures = 0
+
+# The old Python filename is a compatibility wrapper during the rename.
+r = subprocess.run([sys.executable, str(HERE.parent / 'script2squirrel.py'), '--version'],
+                   capture_output=True, text=True)
+if r.returncode != 0 or 'totalwar-script-converter' not in r.stdout:
+    print('FAIL legacy alias script2squirrel.py --version'); failures = 1
+else:
+    print('ok   legacy alias script2squirrel.py --version')
+
 for name, needles, min_unsupported in CASES:
     src = HERE / name
     out = HERE / (name.replace('.txt', '.nut'))

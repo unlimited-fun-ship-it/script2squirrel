@@ -1,4 +1,4 @@
-// script2squirrel GUI — native Linux GUI (Dear ImGui + X11 + OpenGL/GLX).
+// totalwar-script-converter GUI — native Linux GUI (Dear ImGui + X11 + OpenGL/GLX).
 // The GUI library is vendored and compiled into the executable; at runtime it uses only the
 // X11/OpenGL libraries that every desktop Linux (Linux Mint etc.) already ships.
 //
@@ -27,7 +27,7 @@
 #include <vector>
 
 #include "imgui.h"
-#include "script2squirrel_core.hpp"
+#include "totalwar_script_converter_core.hpp"
 
 namespace fs = std::filesystem;
 
@@ -471,11 +471,11 @@ static void draw_ui(AppState& app) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
-    ImGui::Begin("script2squirrel", nullptr,
+    ImGui::Begin("totalwar-script-converter", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
 
-    ImGui::TextUnformatted("script2squirrel - campaign text script to Squirrel");
+    ImGui::TextUnformatted("totalwar-script-converter - campaign text script to Squirrel");
     ImGui::TextDisabled("Linux GUI (X11 + OpenGL). Pick a campaign_script.txt; include_script files resolve normally.");
     ImGui::Separator();
 
@@ -609,7 +609,7 @@ int main(int argc, char** argv) {
 
     g_display = XOpenDisplay(nullptr);
     if (!g_display) {
-        std::fprintf(stderr, "script2squirrel-gui: cannot open X display\n");
+        std::fprintf(stderr, "totalwar-script-converter-gui: cannot open X display\n");
         return 1;
     }
     const int screen = DefaultScreen(g_display);
@@ -617,7 +617,7 @@ int main(int argc, char** argv) {
                               GLX_BLUE_SIZE, 8, GLX_ALPHA_SIZE, 8, GLX_DEPTH_SIZE, 24, None};
     XVisualInfo* visual = glXChooseVisual(g_display, screen, const_cast<int*>(fb_attribs));
     if (!visual) {
-        std::fprintf(stderr, "script2squirrel-gui: no suitable GLX visual\n");
+        std::fprintf(stderr, "totalwar-script-converter-gui: no suitable GLX visual\n");
         return 1;
     }
     g_colormap = XCreateColormap(g_display, RootWindow(g_display, visual->screen), visual->visual, AllocNone);
@@ -628,7 +628,7 @@ int main(int argc, char** argv) {
     g_window = XCreateWindow(g_display, RootWindow(g_display, visual->screen), 80, 60, g_width, g_height, 0,
                              visual->depth, InputOutput, visual->visual,
                              CWColormap | CWEventMask, &attrs);
-    XStoreName(g_display, g_window, "script2squirrel");
+    XStoreName(g_display, g_window, "totalwar-script-converter");
     g_wm_delete = XInternAtom(g_display, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(g_display, g_window, &g_wm_delete, 1);
     XMapWindow(g_display, g_window);
@@ -638,7 +638,7 @@ int main(int argc, char** argv) {
         g_gl_context = glXCreateContext(g_display, visual, nullptr, GL_FALSE);
     }
     if (!g_gl_context) {
-        std::fprintf(stderr, "script2squirrel-gui: cannot create OpenGL context\n");
+        std::fprintf(stderr, "totalwar-script-converter-gui: cannot create OpenGL context\n");
         return 1;
     }
     glXMakeCurrent(g_display, g_window, g_gl_context);
@@ -649,7 +649,7 @@ int main(int argc, char** argv) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    io.BackendPlatformName = "script2squirrel_x11";
+    io.BackendPlatformName = "totalwar_script_converter_x11";
     io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
     ImGui::StyleColorsDark();
     ImGui::GetStyle().FrameRounding = 4.0f;

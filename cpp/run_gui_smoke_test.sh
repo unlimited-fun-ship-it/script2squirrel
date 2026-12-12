@@ -2,7 +2,7 @@
 # Headless smoke test for the Linux GUI: auto-convert a sample and verify the output.
 set -eu
 cd "$(dirname "$0")/.."
-GUI=cpp/script2squirrel-gui-linux-x86_64
+GUI=cpp/totalwar-script-converter-gui-linux-x86_64
 [ -x "$GUI" ] || { echo "build the GUI first: ./cpp/build.sh"; exit 1; }
 if [ -z "${DISPLAY:-}" ]; then
     if command -v xvfb-run >/dev/null 2>&1; then

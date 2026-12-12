@@ -1,5 +1,5 @@
-// script2squirrel CLI entry point (core lives in script2squirrel_core.hpp).
-#include "script2squirrel_core.hpp"
+// totalwar-script-converter CLI entry point (core lives in totalwar_script_converter_core.hpp).
+#include "totalwar_script_converter_core.hpp"
 
 // ---------------------------------------------------------------------------
 // CLI
@@ -7,7 +7,7 @@
 
 static void print_usage() {
     std::cout
-        << "usage: script2squirrel [-h] [--report REPORT] [--strict] [--check]\n"
+        << "usage: totalwar-script-converter [-h] [--report REPORT] [--strict] [--check]\n"
            "                        [--source-lines]\n"
            "                        input [output]\n";
 }
@@ -65,12 +65,12 @@ int main(int argc, char** argv) {
             continue;
         }
         if (arg == "--version") {
-            std::cout << "script2squirrel " SCRIPT2SQUIRREL_VERSION << "\n";
+            std::cout << "totalwar-script-converter " SCRIPT2SQUIRREL_VERSION << "\n";
             return 0;
         }
         if (arg == "--report") {
             if (i + 1 >= argc) {
-                std::cerr << "script2squirrel: --report requires a path\n";
+                std::cerr << "totalwar-script-converter: --report requires a path\n";
                 return 1;
             }
             report_path = fs::path(argv[++i]);
@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
             output = fs::path(arg);
         }
         else {
-            std::cerr << "script2squirrel: unexpected argument: " << arg << "\n";
+            std::cerr << "totalwar-script-converter: unexpected argument: " << arg << "\n";
             return 1;
         }
     }
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (!check && !output.has_value()) {
-        std::cerr << "script2squirrel: output path is required unless --check is used\n";
+        std::cerr << "totalwar-script-converter: output path is required unless --check is used\n";
         return 1;
     }
 
@@ -146,7 +146,7 @@ int main(int argc, char** argv) {
                 std::cout << format_factoring(suggest_factoring_file(*input)) << "\n";
             }
             catch (const std::exception& exc) {
-                std::cerr << "script2squirrel: factoring analysis failed: " << exc.what() << "\n";
+                std::cerr << "totalwar-script-converter: factoring analysis failed: " << exc.what() << "\n";
                 return 1;
             }
         }
@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     catch (const std::exception& exc) {
-        std::cerr << "script2squirrel: " << exc.what() << "\n";
+        std::cerr << "totalwar-script-converter: " << exc.what() << "\n";
         return 1;
     }
 }

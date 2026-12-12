@@ -1,10 +1,10 @@
-// script2squirrel GUI — native Windows GUI (Dear ImGui + Win32 + DirectX 11).
+// totalwar-script-converter GUI — native Windows GUI (Dear ImGui + Win32 + DirectX 11).
 // Self-contained executable: the GUI library is vendored and compiled in; only OS DLLs at runtime.
 //
 // Build (cross-compile from Linux):
 //   x86_64-w64-mingw32-g++ -O2 -std=c++17 -mwindows -static \
 //       gui_win32.cpp imgui/imgui.cpp ... -Iimgui -Iimgui/backends \
-//       -ld3d11 -ldxgi -ldwmapi -lcomdlg32 -lshell32 -lole32 -o script2squirrel-gui-windows-x86_64.exe
+//       -ld3d11 -ldxgi -ldwmapi -lcomdlg32 -lshell32 -lole32 -o totalwar-script-converter-gui-windows-x86_64.exe
 // See cpp/build.sh.
 //
 // Assembled by an AI agent (DeepSeek); no human review. Dear ImGui is MIT-licensed (cpp/imgui/LICENSE.txt).
@@ -22,7 +22,7 @@
 #include "imgui.h"
 #include "backends/imgui_impl_win32.h"
 #include "backends/imgui_impl_dx11.h"
-#include "script2squirrel_core.hpp"
+#include "totalwar_script_converter_core.hpp"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -252,11 +252,11 @@ static void draw_ui(AppState& app) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
-    ImGui::Begin("script2squirrel", nullptr,
+    ImGui::Begin("totalwar-script-converter", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
 
-    ImGui::TextUnformatted("script2squirrel - campaign text script to Squirrel");
+    ImGui::TextUnformatted("totalwar-script-converter - campaign text script to Squirrel");
     ImGui::TextDisabled("Windows GUI. Drag a campaign_script.txt onto the window, or use Browse.");
     ImGui::Separator();
 
@@ -433,13 +433,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int) {
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInstance;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.lpszClassName = "script2squirrel_gui";
+    wc.lpszClassName = "totalwar_script_converter_gui";
     RegisterClassExA(&wc);
 
-    HWND hwnd = CreateWindowA(wc.lpszClassName, "script2squirrel", WS_OVERLAPPEDWINDOW, 100, 100, 1000, 780,
+    HWND hwnd = CreateWindowA(wc.lpszClassName, "totalwar-script-converter", WS_OVERLAPPEDWINDOW, 100, 100, 1000, 780,
                               nullptr, nullptr, wc.hInstance, nullptr);
     if (!hwnd) {
-        MessageBoxA(nullptr, "Failed to create the window.", "script2squirrel", MB_ICONERROR);
+        MessageBoxA(nullptr, "Failed to create the window.", "totalwar-script-converter", MB_ICONERROR);
         return 1;
     }
     DragAcceptFiles(hwnd, TRUE);
@@ -447,7 +447,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int) {
         CleanupDeviceD3D();
         DestroyWindow(hwnd);
         UnregisterClassA(wc.lpszClassName, wc.hInstance);
-        MessageBoxA(nullptr, "Failed to initialise Direct3D 11.", "script2squirrel", MB_ICONERROR);
+        MessageBoxA(nullptr, "Failed to initialise Direct3D 11.", "totalwar-script-converter", MB_ICONERROR);
         return 1;
     }
     ShowWindow(hwnd, SW_SHOWDEFAULT);
