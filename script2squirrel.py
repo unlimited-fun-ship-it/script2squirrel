@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 VERSION = "0.8.0"
-RELEASES_LATEST_URL = "https://api.github.com/repos/unlimited-fun-ship-it/script2squirrel/releases/latest"
-RELEASES_PAGE_URL = "https://github.com/unlimited-fun-ship-it/script2squirrel/releases/latest"
+RELEASES_LATEST_URL = "https://api.github.com/repos/unlimited-fun-ship-it/totalwar-script-converter/releases/latest"
+RELEASES_PAGE_URL = "https://github.com/unlimited-fun-ship-it/totalwar-script-converter/releases/latest"
 
 
 def _version_tuple(version: str) -> tuple[int, int, int]:
@@ -42,7 +42,7 @@ def _version_tuple(version: str) -> tuple[int, int, int]:
 def check_updates() -> str:
     try:
         request = urllib.request.Request(RELEASES_LATEST_URL, headers={
-            "User-Agent": "script2squirrel/" + VERSION,
+            "User-Agent": "totalwar-script-converter/" + VERSION,
             "Accept": "application/vnd.github+json",
         })
         with urllib.request.urlopen(request, timeout=8) as response:

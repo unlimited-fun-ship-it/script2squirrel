@@ -39,7 +39,7 @@ jobs:
       - name: Upload binaries
         uses: actions/upload-artifact@v4
         with:
-          name: script2squirrel-binaries
+          name: totalwar-script-converter-binaries
           path: |
             cpp/script2squirrel-linux-x86_64
             cpp/script2squirrel-windows-x86_64.exe

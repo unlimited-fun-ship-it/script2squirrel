@@ -1,6 +1,11 @@
-# script2squirrel — campaign text script → Squirrel converter
+# Total War Script Converter — campaign text script → Squirrel converter
 
-[![tests](https://github.com/unlimited-fun-ship-it/script2squirrel/actions/workflows/tests.yml/badge.svg)](https://github.com/unlimited-fun-ship-it/script2squirrel/actions/workflows/tests.yml)
+> **Repository rename:** this project is now
+> [`totalwar-script-converter`](https://github.com/unlimited-fun-ship-it/totalwar-script-converter).
+> The existing CLI, GUI and Python entry points are still named `script2squirrel`
+> for compatibility; binary renames will be a separate release change.
+
+[![tests](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/actions/workflows/tests.yml/badge.svg)](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/actions/workflows/tests.yml)
 
 Standalone tool (no REX/M2EX source dependency): converts a classic Total War
 `campaign_script.txt` into a Squirrel module, preserving the script's structure
@@ -10,7 +15,7 @@ access through one small compatibility table.
 **Implementations of the same converter:**
 - **native binaries** (C++17, statically linked; recommended for end users) — CLI and a
   **native GUI** for Windows and Linux, all from
-  [Releases](https://github.com/unlimited-fun-ship-it/script2squirrel/releases); no Python,
+  [Releases](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/releases); no Python,
   runtime, GUI toolkit or other install needed.
 - a Python reference implementation (`script2squirrel.py`), used by the test suite and
   parity checks. All produce identical output and reports.
@@ -75,7 +80,7 @@ GUI uses MinGW and OS DirectX DLLs only).
 ## Quick start (no dependencies)
 
 Download the standalone binary for your OS from
-[Releases](https://github.com/unlimited-fun-ship-it/script2squirrel/releases):
+[Releases](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/releases):
 
 - Windows: `script2squirrel-windows-x86_64.exe`
 - Linux: `script2squirrel-linux-x86_64` (statically linked; chmod +x it)
@@ -286,7 +291,7 @@ interpreter needed).
 ## Update check (`--check-updates`, GUI: "Check for updates")
 
 Optional, on demand (no automatic network calls): queries the GitHub API for the latest release
-in `unlimited-fun-ship-it/script2squirrel` and compares it with the built-in version. On Windows
+in `unlimited-fun-ship-it/totalwar-script-converter` and compares it with the built-in version. On Windows
 this uses WinHTTP; on Linux it uses `curl`/`wget` if available. The GUI has a "Check for updates"
 button and shows the result in its status line. `--version` prints the current version.
 

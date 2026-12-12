@@ -147,9 +147,9 @@ static std::string json_string(std::string_view s) {
 // ---------------------------------------------------------------------------
 
 #define SCRIPT2SQUIRREL_VERSION "0.8.0"
-#define SCRIPT2SQUIRREL_RELEASE_URL "https://github.com/unlimited-fun-ship-it/script2squirrel/releases/latest"
+#define SCRIPT2SQUIRREL_RELEASE_URL "https://github.com/unlimited-fun-ship-it/totalwar-script-converter/releases/latest"
 #define SCRIPT2SQUIRREL_API_HOST "api.github.com"
-#define SCRIPT2SQUIRREL_API_PATH "/repos/unlimited-fun-ship-it/script2squirrel/releases/latest"
+#define SCRIPT2SQUIRREL_API_PATH "/repos/unlimited-fun-ship-it/totalwar-script-converter/releases/latest"
 
 struct UpdateCheck {
     bool ok = false;
@@ -197,7 +197,7 @@ static bool version_is_newer(const std::string& latest, const std::string& curre
 #define S2S_WIDEN(x) S2S_WIDEN2(x)
 static std::string fetch_github_release_json() {
     std::string body;
-    HINTERNET session = WinHttpOpen(L"script2squirrel/" S2S_WIDEN(SCRIPT2SQUIRREL_VERSION),
+    HINTERNET session = WinHttpOpen(L"totalwar-script-converter/" S2S_WIDEN(SCRIPT2SQUIRREL_VERSION),
                                     WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                     WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) return body;
@@ -207,7 +207,7 @@ static std::string fetch_github_release_json() {
                                            S2S_WIDEN(SCRIPT2SQUIRREL_API_PATH), nullptr, WINHTTP_NO_REFERER,
                                            WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (request) {
-        const wchar_t* headers = L"User-Agent: script2squirrel\r\nAccept: application/vnd.github+json\r\n";
+        const wchar_t* headers = L"User-Agent: totalwar-script-converter\r\nAccept: application/vnd.github+json\r\n";
         if (WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
             WinHttpReceiveResponse(request, nullptr)) {
             char buffer[8192];
@@ -227,8 +227,8 @@ static std::string fetch_github_release_json() {
 static std::string fetch_github_release_json() {
     const std::string url = "https://" SCRIPT2SQUIRREL_API_HOST SCRIPT2SQUIRREL_API_PATH;
     const std::string commands[] = {
-        "curl -fsSL --max-time 8 -H 'User-Agent: script2squirrel' -H 'Accept: application/vnd.github+json' '" + url + "' 2>/dev/null",
-        "wget -qO- --timeout=8 --header='User-Agent: script2squirrel' '" + url + "' 2>/dev/null",
+        "curl -fsSL --max-time 8 -H 'User-Agent: totalwar-script-converter' -H 'Accept: application/vnd.github+json' '" + url + "' 2>/dev/null",
+        "wget -qO- --timeout=8 --header='User-Agent: totalwar-script-converter' '" + url + "' 2>/dev/null",
     };
     for (const std::string& command : commands) {
         FILE* pipe = popen(command.c_str(), "r");
