@@ -2,7 +2,7 @@
 // Self-contained executable: the GUI library is vendored and compiled in; only OS DLLs at runtime.
 //
 // Build (cross-compile from Linux):
-//   x86_64-w64-mingw32-g++ -O2 -std=c++17 -mwindows -static \
+//   x86_64-w64-mingw32-g++ -O2 -std=c++23 -mwindows -static \
 //       gui_win32.cpp imgui/imgui.cpp ... -Iimgui -Iimgui/backends \
 //       -ld3d11 -ldxgi -ldwmapi -lcomdlg32 -lshell32 -lole32 -o totalwar-script-converter-gui-windows-x86_64.exe
 // See cpp/build.sh.

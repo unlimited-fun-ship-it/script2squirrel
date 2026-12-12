@@ -6,7 +6,7 @@
 //
 // Native port of totalwar_script_converter.py (same grammar, lowering, report and CLI). Single
 // translation unit, standard library only: build with
-//   g++ -O2 -std=c++17 totalwar_script_converter.cpp -o totalwar-script-converter
+//   g++ -O2 -std=c++23 totalwar_script_converter.cpp -o totalwar-script-converter
 // or cross-compile for Windows with x86_64-w64-mingw32-g++ -static.
 //
 // Assembled by an AI agent (DeepSeek); no human review.

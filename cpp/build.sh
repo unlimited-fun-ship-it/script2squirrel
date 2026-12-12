@@ -9,11 +9,11 @@ IMGUI="imgui"
 IMGUI_SRC="$IMGUI/imgui.cpp $IMGUI/imgui_draw.cpp $IMGUI/imgui_tables.cpp $IMGUI/imgui_widgets.cpp"
 
 echo "building linux CLI with $CXX"
-"$CXX" -O2 -std=c++17 -static -static-libgcc -static-libstdc++ totalwar_script_converter.cpp -o totalwar-script-converter-linux-x86_64
+"$CXX" -O2 -std=c++23 -static -static-libgcc -static-libstdc++ totalwar_script_converter.cpp -o totalwar-script-converter-linux-x86_64
 
 if pkg-config --exists x11 gl 2>/dev/null; then
     echo "building linux GUI (bundled Dear ImGui + X11/OpenGL)"
-    "$CXX" -O2 -std=c++17 gui_linux.cpp $IMGUI_SRC -I"$IMGUI" \
+    "$CXX" -O2 -std=c++23 gui_linux.cpp $IMGUI_SRC -I"$IMGUI" \
         -o totalwar-script-converter-gui-linux-x86_64 $(pkg-config --cflags --libs x11 gl) -ldl -pthread
 else
     echo "note: X11/OpenGL development files not found; skipping linux GUI"
@@ -21,10 +21,10 @@ fi
 
 if command -v "$CC_WIN" >/dev/null 2>&1; then
     echo "building windows CLI with $CC_WIN"
-    "$CC_WIN" -O2 -std=c++17 -static -static-libgcc -static-libstdc++ totalwar_script_converter.cpp \
+    "$CC_WIN" -O2 -std=c++23 -static -static-libgcc -static-libstdc++ totalwar_script_converter.cpp \
         -o totalwar-script-converter-windows-x86_64.exe -lwinhttp
     echo "building windows GUI (bundled Dear ImGui + Win32/DirectX 11)"
-    "$CC_WIN" -O2 -std=c++17 -mwindows -static -static-libgcc -static-libstdc++ \
+    "$CC_WIN" -O2 -std=c++23 -mwindows -static -static-libgcc -static-libstdc++ \
         -I"$IMGUI" -I"$IMGUI/backends" \
         gui_win32.cpp $IMGUI_SRC \
         "$IMGUI/backends/imgui_impl_win32.cpp" "$IMGUI/backends/imgui_impl_dx11.cpp" \

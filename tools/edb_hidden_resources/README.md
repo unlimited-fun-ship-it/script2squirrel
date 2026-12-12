@@ -1,6 +1,6 @@
 # edb_hidden_resources
 
-Small standalone C++17 utility for the RR → REX scripting gap.
+Small standalone C++23 utility for the RR → REX scripting gap.
 
 It reads RR hidden resources from either or both of:
 

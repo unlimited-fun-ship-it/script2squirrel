@@ -1,5 +1,5 @@
 CXX ?= g++
-CXXFLAGS ?= -O2 -std=c++17 -Wall -Wextra -Werror -pedantic
+CXXFLAGS ?= -O2 -std=c++23 -Wall -Wextra -Werror -pedantic
 
 edb_hidden_resources: edb_hidden_resources.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $<

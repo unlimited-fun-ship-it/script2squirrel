@@ -35,7 +35,7 @@ jobs:
       - name: Build CLI + GUI binaries (bundled Dear ImGui)
         run: ./cpp/build.sh
       - name: Build native CLI test binary
-        run: g++ -O2 -std=c++17 cpp/totalwar_script_converter.cpp -o cpp/totalwar-script-converter
+        run: g++ -O2 -std=c++23 cpp/totalwar_script_converter.cpp -o cpp/totalwar-script-converter
       - name: Native profile conversion matrix
         run: python3 tests/test_native_matrix.py
       - name: Native/Python parity + benchmark

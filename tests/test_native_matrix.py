@@ -29,7 +29,7 @@ failures = 0
 with tempfile.TemporaryDirectory() as tmp:
     tmp_path = pathlib.Path(tmp)
     binary = tmp_path / 'totalwar-script-converter'
-    build = subprocess.run([CXX, '-O2', '-std=c++17', str(ROOT / 'cpp' / 'totalwar_script_converter.cpp'),
+    build = subprocess.run([CXX, '-O2', '-std=c++23', str(ROOT / 'cpp' / 'totalwar_script_converter.cpp'),
                             '-o', str(binary)], capture_output=True, text=True)
     if build.returncode != 0:
         print('FAIL native build:', build.stderr[-2000:])

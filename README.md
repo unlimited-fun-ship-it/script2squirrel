@@ -14,7 +14,7 @@ Standalone tool (no REX/M2EX source dependency): converts a classic Total War
 access through one small compatibility table.
 
 **Implementations of the same converter:**
-- **native binaries** (C++17, statically linked; recommended for end users) — CLI and a
+- **native binaries** (C++23, statically linked; recommended for end users) — CLI and a
   **native GUI** for Windows and Linux, all from
   [Releases](https://github.com/unlimited-fun-ship-it/totalwar-script-converter/releases); no Python,
   runtime, GUI toolkit or other install needed.
@@ -186,7 +186,7 @@ lines (92 MB) in ~4.1 s / 1.29 GB RSS. Python handles 1M lines in ~6.4 s / 604 M
 ./cpp/build.sh        # Linux binary (+ Windows .exe if mingw-w64 is installed)
 ```
 
-Requirements: a C++17 compiler (`g++`); optional `x86_64-w64-mingw32-g++` for the Windows
+Requirements: a C++23 compiler (`g++`); optional `x86_64-w64-mingw32-g++` for the Windows
 build. The binary is statically linked and depends only on the OS.
 
 ### Python reference
