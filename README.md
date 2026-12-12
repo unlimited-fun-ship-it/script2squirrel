@@ -46,6 +46,8 @@ targets. The GUI still uses the classic `rtw-text -> rex-squirrel` path. See
 
 ```sh
 python3 totalwar_script_converter.py --list-profiles
+# rtw-text, rex-text, rr-text, m2tw-text
+# -> text targets, rex-squirrel, m2ex-squirrel, lua
 
 python3 totalwar_script_converter.py \
   --from rtw-text --to rex-squirrel \
@@ -59,9 +61,10 @@ python3 totalwar_script_converter.py \
 ```
 
 Supported pairs are exercised by `tests/test_matrix.py` and
-`tests/test_native_matrix.py`. Data-aware hidden-resource mapping is required
-for RR → REX; without EDB/resource data the conversion reports the missing
-context. The native binary accepts the same `--from/--to/--edb/--resources`
+`tests/test_native_matrix.py`. Profiles now include `m2tw-text`, `m2ex-squirrel`
+and a generic `lua` target using `campaign_script_compat.lua`. Data-aware
+hidden-resource mapping is required for RR → REX/Lua; without EDB/resource data
+the conversion reports the missing context. The native binary accepts the same `--from/--to/--edb/--resources`
 options:
 
 ```sh

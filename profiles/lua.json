@@ -1,0 +1,12 @@
+{
+  "id": "lua",
+  "label": "Lua script (CS compatibility shim)",
+  "family": "lua",
+  "version": "5.1",
+  "parse": false,
+  "emit": true,
+  "status": "partial",
+  "requires_data": [],
+  "condition_heads": [],
+  "notes": "Generic Lua target using campaign_script_compat.lua. Not a complete M2TWEOP/EOP API mapping yet."
+}

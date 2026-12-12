@@ -17,5 +17,10 @@ N×N hand-written converters.
 - `rtw_to_rex_text`: text emitter / control-flow preservation
 - `rr_to_squirrel`: RR condition through the Squirrel emitter
 - `rtw_to_squirrel`: classic text -> Squirrel
-- all supported profile pairs: `rtw-text`, `rex-text`, `rr-text` to each text
-  target and `rex-squirrel`
+- `rtw_to_lua`: generic Lua target
+- `rr_to_lua`: RR hidden-resource mapping to Lua
+- `m2tw_to_rex_squirrel`: Medieval II text source
+- `m2tw_to_lua`: Medieval II text to Lua
+- `rtw_to_m2ex_squirrel`: M2EX Squirrel target
+- all supported profile pairs: `rtw-text`, `rex-text`, `rr-text`, `m2tw-text`
+  to each text/Lua/Squirrel target

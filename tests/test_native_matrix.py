@@ -17,6 +17,11 @@ CASES = [
     ('rtw_to_rex_text', 'rtw-text', 'rex-text', [], 'expected.txt'),
     ('rr_to_squirrel', 'rr-text', 'rex-squirrel', ['--edb', 'edb.txt'], 'expected.nut'),
     ('rtw_to_squirrel', 'rtw-text', 'rex-squirrel', [], 'expected.nut'),
+    ('rtw_to_lua', 'rtw-text', 'lua', [], 'expected.lua'),
+    ('rr_to_lua', 'rr-text', 'lua', ['--edb', 'edb.txt', '--resources', 'resources.txt'], 'expected.lua'),
+    ('m2tw_to_rex_squirrel', 'm2tw-text', 'rex-squirrel', [], 'expected.nut'),
+    ('m2tw_to_lua', 'm2tw-text', 'lua', [], 'expected.lua'),
+    ('rtw_to_m2ex_squirrel', 'rtw-text', 'm2ex-squirrel', [], 'expected.nut'),
 ]
 
 failures = 0
@@ -54,8 +59,8 @@ with tempfile.TemporaryDirectory() as tmp:
             print(f'ok   {name}: native {source} -> {target}')
 
     # Every supported source -> every supported text/Squirrel target.
-    for source in ('rtw-text', 'rex-text', 'rr-text'):
-        for target in ('rtw-text', 'rex-text', 'rr-text', 'rex-squirrel'):
+    for source in ('rtw-text', 'rex-text', 'rr-text', 'm2tw-text'):
+        for target in ('rtw-text', 'rex-text', 'rr-text', 'm2tw-text', 'lua', 'rex-squirrel', 'm2ex-squirrel'):
             out = tmp_path / f'all_{source}_to_{target}.out'
             r = subprocess.run([str(binary), '--from', source, '--to', target,
                                 str(MATRIX / 'rtw_to_rex_text' / 'source.txt'), str(out)],

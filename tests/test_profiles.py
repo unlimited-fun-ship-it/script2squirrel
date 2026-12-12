@@ -39,7 +39,7 @@ for path in PROFILES:
         failures += 1
     print(f'ok   {data["id"]}: parse={data["parse"]} emit={data["emit"]} status={data["status"]}')
 
-required_ids = {'rtw-text', 'rex-squirrel', 'rr-text'}
+required_ids = {'rtw-text', 'rex-squirrel', 'rr-text', 'm2tw-text', 'lua', 'm2ex-squirrel'}
 missing = required_ids - seen
 if missing:
     print(f'FAIL missing profiles: {sorted(missing)}')

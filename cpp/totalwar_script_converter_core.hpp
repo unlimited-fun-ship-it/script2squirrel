@@ -2102,6 +2102,10 @@ static const std::vector<ProfileInfo>& profile_table() {
             "i_settlementlevel", "i_region", "i_eventcounter", "i_hasancillary", "i_hasoffice",
             "i_isally", "i_war", "diplomacy", "i_army", "i_navy", "militaryservice", "career",
             "trait", "attribute", "isalive",};
+        const std::unordered_set<std::string> m2tw_heads = {
+            "hasresource", "hashiddenresource", "hassettlement", "settlementname",
+            "regionname", "isregion", "i_isregion", "randompercent", "i_randompercent",
+            "culture", "i_culture", "treasury", "i_treasury"};
         const std::unordered_set<std::string> rex_heads = {
             "hasresource", "hashiddenresource", "hassettlement", "settlementname",
             "regionname", "isregion", "i_isregion",};
@@ -2111,6 +2115,9 @@ static const std::vector<ProfileInfo>& profile_table() {
             {"rtw-alex-text", "Rome: Total War Alexander campaign text", "text-script", false, false, {}},
             {"rex-text", "REX campaign text", "text-script", true, true, rex_heads},
             {"rex-squirrel", "REX Squirrel module", "squirrel", false, true, {}},
+            {"m2ex-squirrel", "M2EX Squirrel module", "squirrel", false, true, {}},
+            {"lua", "Lua script (CS compatibility shim)", "lua", false, true, {}},
+            {"m2tw-text", "Medieval II: Total War campaign text", "text-script", true, true, m2tw_heads},
             {"rr-text", "Rome Remastered campaign text", "text-script", true, true, rr_heads},
         };
     }();
@@ -2322,7 +2329,8 @@ static std::string rewrite_condition_text(const std::string& text, const std::st
                                           const std::unordered_set<std::string>& hidden,
                                           TransformStats& stats) {
     std::string out = text;
-    if (source == "rr-text" && (target == "rex-text" || target == "rex-squirrel")) {
+    if (source == "rr-text" && (target == "rex-text" || target == "rex-squirrel" ||
+                                    target == "m2ex-squirrel" || target == "lua")) {
         static const std::regex re(R"((^|[\s(])HasResource([ \t]+)([A-Za-z0-9_.-]+))",
                                    std::regex::icase);
         std::string mapped;
@@ -2478,6 +2486,175 @@ static void count_text_block(const std::shared_ptr<Block>& block, int& monitors,
     }
 }
 
+
+struct LuaEmitResult {
+    std::string text;
+    int monitors = 0;
+    int conditions = 0;
+    int commands = 0;
+    std::vector<std::string> unsupported;
+};
+
+struct LuaConditionParts {
+    std::string expr;
+    bool use_or = false;
+};
+
+static std::string lua_condition_expr(const Condition& condition, int& condition_count) {
+    std::string text = trim(condition.text);
+    bool neg = false;
+    auto lower_prefix = [&](std::string_view prefix) {
+        if (text.size() >= prefix.size() &&
+            lower_ascii(std::string_view(text).substr(0, prefix.size())) == prefix) {
+            text = trim(std::string_view(text).substr(prefix.size()));
+            return true;
+        }
+        return false;
+    };
+    while (lower_prefix("not ")) {
+        neg = !neg;
+    }
+    std::string expr = "CS.condition(ctx, " + sq_string(text) + ")";
+    if (neg) {
+        expr = "not (" + expr + ")";
+    }
+    ++condition_count;
+    return expr;
+}
+
+static std::string lua_combined_conditions(const std::vector<Condition>& conditions,
+                                           int& condition_count) {
+    if (conditions.empty()) {
+        return "true";
+    }
+    std::vector<LuaConditionParts> parts;
+    for (const Condition& condition : conditions) {
+        std::string text = trim(condition.text);
+        bool use_or = false;
+        if (starts_with_ci(text, "and ")) {
+            text = trim(std::string_view(text).substr(4));
+        }
+        else if (starts_with_ci(text, "or ")) {
+            use_or = true;
+            text = trim(std::string_view(text).substr(3));
+        }
+        Condition stripped;
+        stripped.line = condition.line;
+        stripped.text = text;
+        parts.push_back({lua_condition_expr(stripped, condition_count), use_or});
+    }
+    std::string out = parts[0].expr;
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+        out += parts[i].use_or ? " or " : " and ";
+        out += parts[i].expr;
+    }
+    return out;
+}
+
+static void lua_emit_line(std::string& out, int indent, const std::string& text) {
+    out.append(static_cast<std::size_t>(indent) * 4, ' ');
+    out += text;
+    out += '\n';
+}
+
+static void lua_emit_node(const Node& node, int indent, LuaEmitResult& result);
+
+static void lua_emit_block(const std::shared_ptr<Block>& block, int indent, LuaEmitResult& result) {
+    if (block->kind == "monitor") {
+        ++result.monitors;
+        std::string header = "CS.onConditions(function(ctx)";
+        if (!block->header.empty()) {
+            header = "CS.onEvent(" + sq_string(block->header) + ", function(ctx)";
+        }
+        lua_emit_line(result.text, indent, header);
+        const std::string cond = lua_combined_conditions(block->conditions, result.conditions);
+        if (cond != "true") {
+            lua_emit_line(result.text, indent + 1, "if not (" + cond + ") then return end");
+        }
+        for (const Node& child : block->commands) {
+            lua_emit_node(child, indent + 1, result);
+        }
+        lua_emit_line(result.text, indent, "end);");
+        return;
+    }
+    if (block->kind == "if" || block->kind == "while") {
+        std::vector<Condition> conditions = block->conditions;
+        if (conditions.empty() && !block->header.empty()) {
+            conditions.push_back(Condition{block->line, block->header});
+        }
+        std::string cond = lua_combined_conditions(conditions, result.conditions);
+        if (block->negated) {
+            cond = "not (" + cond + ")";
+        }
+        if (block->kind == "if") {
+            lua_emit_line(result.text, indent, "if " + cond + " then");
+        }
+        else {
+            lua_emit_line(result.text, indent, "while " + cond + " do");
+        }
+        for (const Node& child : block->commands) {
+            lua_emit_node(child, indent + 1, result);
+        }
+        lua_emit_line(result.text, indent, "end");
+        return;
+    }
+    if (block->kind == "for") {
+        result.unsupported.push_back("for_each lowered through CS.forEach: " + block->for_header);
+        lua_emit_line(result.text, indent,
+                      "CS.forEach(" + sq_string(block->for_header) + ", function(item, ctx)");
+        for (const Node& child : block->commands) {
+            lua_emit_node(child, indent + 1, result);
+        }
+        lua_emit_line(result.text, indent, "end);");
+        return;
+    }
+    throw std::runtime_error("cannot emit Lua block kind " + block->kind);
+}
+
+static void lua_emit_node(const Node& node, int indent, LuaEmitResult& result) {
+    if (node.kind == Node::Kind::Command) {
+        ++result.commands;
+        const std::string name = lower_ascii(node.command.name);
+        const std::string text = node.command.line.text;
+        if (name == "terminate_monitor" || name == "return") {
+            lua_emit_line(result.text, indent, "return;");
+        }
+        else if (name == "break") {
+            lua_emit_line(result.text, indent, "break;");
+        }
+        else if (name == "declare_counter") {
+            const auto words = split_words(node.command.args);
+            if (!words.empty()) {
+                lua_emit_line(result.text, indent,
+                              "CS.declareCounterPersistent(" + sq_string(words[0]) + ");");
+            }
+        }
+        else {
+            if (!node.command.block.empty()) {
+                result.unsupported.push_back("braced command block passed through: " + text);
+            }
+            lua_emit_line(result.text, indent, "CS.command(" + sq_string(text) + ");");
+        }
+        return;
+    }
+    lua_emit_block(node.block, indent, result);
+}
+
+static LuaEmitResult emit_lua(const std::shared_ptr<Block>& root, const std::string& source_name) {
+    LuaEmitResult result;
+    lua_emit_line(result.text, 0,
+                  "-- Generated by totalwar-script-converter from " + basename_of(source_name));
+    lua_emit_line(result.text, 0,
+                  "-- Generic Lua target; host API is provided by campaign_script_compat.lua.");
+    lua_emit_line(result.text, 0, "local CS = require(\"campaign_script_compat\")");
+    result.text += "\n";
+    for (const Node& child : root->commands) {
+        lua_emit_node(child, 0, result);
+    }
+    result.text += "\nreturn {}\n";
+    return result;
+}
+
 struct ProfileConversion {
     std::string source_profile;
     std::string target_profile;
@@ -2569,7 +2746,7 @@ static ProfileConversion convert_profile(const fs::path& src, const std::optiona
     conversion.unsupported = transform.lossy;
 
     std::string output_text;
-    if (target->id == "rex-squirrel") {
+    if (target->family == "squirrel") {
         std::ostringstream out;
         Emitter emitter(src.string(), false, out, false);
         emitter.emit_file(parsed.root);
@@ -2581,6 +2758,15 @@ static ProfileConversion convert_profile(const fs::path& src, const std::optiona
             conversion.unsupported.push_back("line " + std::to_string(item.line) + ": " +
                                              item.reason + ": " + item.text);
         }
+    }
+    else if (target->family == "lua") {
+        const LuaEmitResult lua = emit_lua(parsed.root, src.string());
+        output_text = lua.text;
+        conversion.monitors = lua.monitors;
+        conversion.conditions = lua.conditions;
+        conversion.commands = lua.commands;
+        conversion.unsupported.insert(conversion.unsupported.end(),
+                                      lua.unsupported.begin(), lua.unsupported.end());
     }
     else if (target->family == "text-script") {
         output_text = emit_text(parsed.root);

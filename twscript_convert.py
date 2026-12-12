@@ -10,6 +10,7 @@ from twscript_data import DataContext, load_data_context
 from twscript_ir import Block
 from twscript_profile import Profile, get_profile, load_profiles
 from twscript_text import TransformResult, count_ir, emit_text, transform_conditions
+from twscript_lua import LuaEmitter
 
 
 class ConversionError(Exception):
@@ -42,7 +43,7 @@ def convert_between(src: str, dst: str, source_id: str, target_id: str,
         raise ConversionError(f"profile {source.id!r} has no parser")
     if not target.emit:
         raise ConversionError(f"profile {target.id!r} has no emitter")
-    if target.id != "rex-squirrel" and target.family != "text-script":
+    if target.family not in ("squirrel", "lua", "text-script"):
         raise ConversionError(f"unsupported target family {target.family!r}")
 
     root, lines, included = core.parse_file(src, source.parser_condition_heads())
@@ -55,13 +56,11 @@ def convert_between(src: str, dst: str, source_id: str, target_id: str,
     data: DataContext = load_data_context(edb=edb, resources=resources, data_dir=data_dir)
     transform = TransformResult()
     transform_conditions(root, source.id, target.id, data.hidden_resources, transform)
-    if source.id == "rr-text" and target.id in ("rex-text", "rex-squirrel"):
-        if data.hidden_resources:
-            pass
-        else:
+    if source.id == "rr-text" and target.id in ("rex-text", "rex-squirrel", "m2ex-squirrel", "lua"):
+        if not data.hidden_resources:
             transform.lossy.append("no EDB/descr_sm_resources data; hidden-resource conditions were not remapped")
 
-    if target.id == "rex-squirrel":
+    if target.family == "squirrel":
         emitter = core.Emitter(src, source_lines=source_lines, factor_monitors=factor_helpers)
         text = emitter.emit_file(root)
         unsupported = list(emitter.report)
@@ -71,6 +70,18 @@ def convert_between(src: str, dst: str, source_id: str, target_id: str,
             "commands": emitter.command_count,
         }
         factored = dict(emitter.factor_stats) if factor_helpers else {}
+    elif target.family == "lua":
+        emitter = LuaEmitter(os.path.basename(src))
+        text = emitter.emit_file(root)
+        unsupported = list(emitter.report)
+        counts = {
+            "monitors": emitter.monitor_count,
+            "conditions": emitter.condition_count,
+            "commands": emitter.command_count,
+        }
+        factored = {}
+        if included:
+            transform.lossy.append("include_script files were expanded; includes are not preserved in Lua output")
     else:
         text = emit_text(root, target.id)
         unsupported = []

@@ -42,18 +42,20 @@ tests/matrix/          source -> target coverage matrix
 - Shared IR extracted to `twscript_ir.py`; parser and emitters operate on it.
 - Profiles are loaded from `profiles/*.json` and select the parser condition
   heads and target emitter.
-- `rtw-text`, `rex-text`, `rr-text` are parseable; text targets emit normalized
-  text and `rex-squirrel` emits Squirrel.
+- `rtw-text`, `rex-text`, `rr-text`, `m2tw-text` are parseable; text targets emit
+  normalized text; `rex-squirrel` and `m2ex-squirrel` emit Squirrel; `lua`
+  emits a generic Lua module.
 - The RR parser reuses the classic grammar with profile-specific condition
   heads; RR-specific command/event semantics are still partial.
-- Data-aware RR → REX hidden-resource mapping works with EDB and
+- Data-aware RR → REX/Lua hidden-resource mapping works with EDB and
   `descr_sm_resources.txt` data.
 - Both the Python reference and native C++ CLI implement profile selection,
   text emission, hidden-resource mapping and the supported profile matrix.
 - The native profile table is checked against `profiles/*.json` by
   `tests/test_native_matrix.py`.
 - `tests/test_matrix.py` covers the Python reference; `tests/test_native_matrix.py`
-  covers the native CLI against the same golden outputs.
+  covers the native CLI against the same golden outputs, including Lua and
+  M2TW/M2EX profiles.
 - `tools/edb_hidden_resources` remains the standalone C++ data tool.
 - GUI still uses the classic conversion path; profile selection is CLI-first.
 

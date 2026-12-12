@@ -1,0 +1,26 @@
+{
+  "id": "m2tw-text",
+  "label": "Medieval II: Total War campaign text",
+  "family": "text-script",
+  "version": "1.5",
+  "parse": true,
+  "emit": true,
+  "status": "partial",
+  "requires_data": [],
+  "condition_heads": [
+    "hasresource",
+    "hashiddenresource",
+    "hassettlement",
+    "settlementname",
+    "regionname",
+    "isregion",
+    "i_isregion",
+    "randompercent",
+    "i_randompercent",
+    "culture",
+    "i_culture",
+    "treasury",
+    "i_treasury"
+  ],
+  "notes": "M2TW shares the classic campaign text grammar; M2TW-specific tokens and semantics are still partial."
+}

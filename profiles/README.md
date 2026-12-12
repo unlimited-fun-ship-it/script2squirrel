@@ -22,8 +22,11 @@ Fields:
 - `rtw-text`: parser + text emitter.
 - `rex-text`: parser + text emitter (classic token set; extensions still partial).
 - `rr-text`: parser + text emitter with RR condition heads.
+- `m2tw-text`: parser + text emitter for Medieval II campaign text.
 - `rex-squirrel`: Squirrel emitter through `campaign_script_compat.nut`.
-- data-aware RR → REX hidden-resource mapping when EDB /
+- `m2ex-squirrel`: M2EX Squirrel emitter through the same compatibility table.
+- `lua`: generic Lua emitter through `campaign_script_compat.lua`.
+- data-aware RR → REX/Lua hidden-resource mapping when EDB /
   `descr_sm_resources.txt` is supplied.
 
 All supported pairs are exercised by `tests/test_matrix.py` (Python reference)

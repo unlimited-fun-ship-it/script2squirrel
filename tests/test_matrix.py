@@ -16,6 +16,11 @@ CASES = [
     ('rtw_to_rex_text', 'rtw-text', 'rex-text', [], 'expected.txt'),
     ('rr_to_squirrel', 'rr-text', 'rex-squirrel', ['--edb', 'edb.txt'], 'expected.nut'),
     ('rtw_to_squirrel', 'rtw-text', 'rex-squirrel', [], 'expected.nut'),
+    ('rtw_to_lua', 'rtw-text', 'lua', [], 'expected.lua'),
+    ('rr_to_lua', 'rr-text', 'lua', ['--edb', 'edb.txt', '--resources', 'resources.txt'], 'expected.lua'),
+    ('m2tw_to_rex_squirrel', 'm2tw-text', 'rex-squirrel', [], 'expected.nut'),
+    ('m2tw_to_lua', 'm2tw-text', 'lua', [], 'expected.lua'),
+    ('rtw_to_m2ex_squirrel', 'rtw-text', 'm2ex-squirrel', [], 'expected.nut'),
 ]
 
 failures = 0
@@ -52,8 +57,8 @@ with tempfile.TemporaryDirectory() as tmp:
             failures += 1
 
 # Every supported text source -> every supported text/Squirrel target.
-text_profiles = ['rtw-text', 'rex-text', 'rr-text']
-targets = ['rtw-text', 'rex-text', 'rr-text', 'rex-squirrel']
+text_profiles = ['rtw-text', 'rex-text', 'rr-text', 'm2tw-text']
+targets = ['rtw-text', 'rex-text', 'rr-text', 'm2tw-text', 'lua', 'rex-squirrel', 'm2ex-squirrel']
 with tempfile.TemporaryDirectory() as pair_tmp:
     pair_path = pathlib.Path(pair_tmp)
     for source in text_profiles:

@@ -1,0 +1,12 @@
+{
+  "id": "m2ex-squirrel",
+  "label": "M2EX Squirrel module",
+  "family": "squirrel",
+  "version": "current",
+  "parse": false,
+  "emit": true,
+  "status": "partial",
+  "requires_data": [],
+  "condition_heads": [],
+  "notes": "M2EX shares the Squirrel scripting layer with REX; uses the same compatibility-table target, with M2EX-specific host details still partial."
+}

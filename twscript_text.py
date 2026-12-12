@@ -23,7 +23,7 @@ def _replace_token(text: str, pattern: str, replacement: str) -> tuple[str, int]
 def rewrite_condition_text(text: str, source: str, target: str, hidden: set[str],
                            result: TransformResult) -> str:
     # RR -> REX: RR's HasResource also matches hidden resources.
-    if source == "rr-text" and target in ("rex-text", "rex-squirrel"):
+    if source == "rr-text" and target in ("rex-text", "rex-squirrel", "m2ex-squirrel", "lua"):
         def repl(m: re.Match[str]) -> str:
             name = m.group(3)
             if name.casefold() in hidden:

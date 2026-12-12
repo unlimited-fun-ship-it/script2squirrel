@@ -1,0 +1,6 @@
+script
+monitor_event FactionTurnStart
+    and FactionType romans_julii
+    console_command add_money 100
+end_monitor
+end_script

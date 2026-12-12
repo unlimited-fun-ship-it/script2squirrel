@@ -1,0 +1,9 @@
+script
+monitor_event FactionTurnStart
+    and FactionType romans_julii
+    declare_counter test_counter
+    if I_TurnNumber > 5
+        console_command add_money 100
+    end_if
+end_monitor
+end_script
