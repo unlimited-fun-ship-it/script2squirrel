@@ -37,9 +37,30 @@ rather than pairwise converters. See:
 - [profiles/README.md](profiles/README.md)
 - [tests/matrix/README.md](tests/matrix/README.md)
 
-Current status: `rtw-text -> rex-squirrel` is implemented; the other profiles
-are metadata/planned. `tools/edb_hidden_resources` supplies hidden-resource
-data for the future RR → REX mapping.
+Current status: the Python reference supports profile-driven `rtw-text`,
+`rex-text` and `rr-text` sources and text/Squirrel targets. The native C++/GUI
+build still runs the classic `rtw-text -> rex-squirrel` path. See
+`docs/architecture.md` for the porting status.
+
+### Profile CLI (Python reference)
+
+```sh
+python3 totalwar_script_converter.py --list-profiles
+
+python3 totalwar_script_converter.py \
+  --from rtw-text --to rex-squirrel \
+  campaign_script.txt campaign_script.nut
+
+python3 totalwar_script_converter.py \
+  --from rr-text --to rex-text \
+  --edb export_descr_buildings.txt \
+  --resources descr_sm_resources.txt \
+  campaign_script.txt campaign_script.rex.txt
+```
+
+Supported pairs are exercised by `tests/test_matrix.py`. Data-aware hidden
+resource mapping is required for RR → REX; without EDB/resource data the
+conversion reports the missing context.
 
 Related projects:
 - [rex-squirrel-guide](https://github.com/unlimited-fun-ship-it/rex-squirrel-guide) — Squirrel/Quirrel scripting guide for the REX community patch.
@@ -299,6 +320,8 @@ item into a non-zero exit code (2), and `--check` reports stats without writing 
 
 ```sh
 python3 tests/run_tests.py
+python3 tests/test_profiles.py
+python3 tests/test_matrix.py
 ```
 
 CI runs the same command on push/PR. The tests convert sample scripts and check the emitted

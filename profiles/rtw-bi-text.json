@@ -7,5 +7,6 @@
   "emit": false,
   "status": "planned",
   "requires_data": [],
-  "notes": "BI-specific tokens and semantics still need a profile."
+  "notes": "BI-specific tokens and semantics still need a profile.",
+  "condition_heads": []
 }

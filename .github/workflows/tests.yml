@@ -16,6 +16,8 @@ jobs:
         run: python3 tests/run_tests.py
       - name: Validate format profiles
         run: python3 tests/test_profiles.py
+      - name: Test source/target conversion matrix
+        run: python3 tests/test_matrix.py
       - name: Test EDB hidden-resource utility
         run: ./tools/edb_hidden_resources/tests/run_tests.sh
 

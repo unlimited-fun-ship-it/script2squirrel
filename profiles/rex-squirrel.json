@@ -7,5 +7,6 @@
   "emit": true,
   "status": "implemented",
   "requires_data": [],
-  "notes": "Current emitter target, used through campaign_script_compat.nut."
+  "notes": "Current emitter target, used through campaign_script_compat.nut.",
+  "condition_heads": []
 }

@@ -1,0 +1,6 @@
+script
+monitor_event SettlementTurnStart
+    and HasHiddenResource sparta
+    and HasHiddenResource rome
+end_monitor
+end_script

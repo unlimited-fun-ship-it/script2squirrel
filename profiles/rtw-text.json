@@ -4,8 +4,9 @@
   "family": "text-script",
   "version": "1.5",
   "parse": true,
-  "emit": false,
-  "status": "partial",
+  "emit": true,
+  "status": "implemented",
   "requires_data": [],
-  "notes": "Current parser target. Classic RTW campaign_script grammar."
+  "notes": "Current parser and text emitter. Classic RTW campaign_script grammar.",
+  "condition_heads": []
 }

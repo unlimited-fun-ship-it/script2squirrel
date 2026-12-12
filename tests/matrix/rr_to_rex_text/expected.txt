@@ -1,0 +1,7 @@
+script
+monitor_event SettlementTurnStart
+    and HasHiddenResource sparta
+    and HasResource iron
+    and HasHiddenResource nobuild
+end_monitor
+end_script

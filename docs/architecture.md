@@ -39,15 +39,19 @@ tests/matrix/          source -> target coverage matrix
 
 ## Current status
 
-- Existing `rtw-text -> rex-squirrel` conversion is implemented.
-- `rex-squirrel` is the current emitter target through
-  `campaign_script_compat.nut`.
-- Format profiles are metadata only today; the parser/emitter are not yet
-  profile-selected.
-- The parser AST is the interim IR. It will be factored into the shared IR
-  before RR/REX conversion work.
-- `tools/edb_hidden_resources` already provides data-aware hidden-resource
-  information for RR → REX conditions.
+- Shared IR extracted to `twscript_ir.py`; parser and emitters operate on it.
+- Profiles are loaded from `profiles/*.json` and select the parser condition
+  heads and target emitter.
+- `rtw-text`, `rex-text`, `rr-text` are parseable; text targets emit normalized
+  text and `rex-squirrel` emits Squirrel.
+- The RR parser reuses the classic grammar with profile-specific condition
+  heads; RR-specific command/event semantics are still partial.
+- Data-aware RR → REX hidden-resource mapping works with EDB and
+  `descr_sm_resources.txt` data.
+- `tests/test_matrix.py` covers the supported profile pairs.
+- Native C++/GUI still run the classic `rtw-text -> rex-squirrel` path; the
+  Python reference is the current multi-profile pipeline.
+- `tools/edb_hidden_resources` remains the standalone C++ data tool.
 
 ## Conversion policy
 
@@ -63,9 +67,10 @@ best-effort with explicit diagnostics, not lossless translation.
 
 ## Migration order
 
-1. Profiles and repository layout (this step).
-2. Extract the existing parser AST into the shared IR.
-3. Add profile-selected parsers/emitters.
-4. Add RR text parsing and RR → REX/Squirrel conversion.
-5. Add REX text and remaining profiles.
-6. Add the golden conversion matrix and capability report.
+1. Profiles and repository layout — done.
+2. Extract the existing parser AST into the shared IR — done.
+3. Add profile-selected parsers/emitters — done for text + Squirrel.
+4. Add RR text parsing and RR → REX/Squirrel conversion — partial.
+5. Add REX text and remaining profiles — partial; BI/Alexander planned.
+6. Add the golden conversion matrix and capability report — matrix started;
+   native C++/GUI profile port still pending.

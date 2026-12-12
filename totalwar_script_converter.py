@@ -89,42 +89,7 @@ BLOCK_COMMANDS = {
 }
 
 
-@dataclass
-class Line:
-    number: int
-    text: str          # code text with comments stripped
-    comment: str = ""  # original ; comment (for output notes)
-    file: str = ""     # source file path (include_script expands other files)
-
-
-@dataclass
-class Command:
-    line: Line
-    name: str
-    args: str
-    block: list[Line] = field(default_factory=list)
-
-
-@dataclass
-class Condition:
-    line: Line
-    text: str
-
-
-@dataclass
-class Block:
-    kind: str            # script/monitor/while/if
-    line: Line
-    header: str = ""     # monitor_event: event name + first condition; if/while: condition text
-    conditions: list[Condition] = field(default_factory=list)
-    commands: list = field(default_factory=list)   # Command or Block
-    negated: bool = False
-    holding: bool = False      # holding_while: run all iterations in one tick
-    for_header: str = ""       # for_each: raw header text (iterator/scope/identifier)
-
-
-class ParseError(Exception):
-    pass
+from twscript_ir import Line, Command, Condition, Block, ParseError
 
 
 def strip_comment(raw: str) -> tuple[str, str]:
@@ -160,10 +125,11 @@ def tokenize(line: str) -> list[str]:
 
 
 class Parser:
-    def __init__(self, lines: list[Line]):
+    def __init__(self, lines: list[Line], condition_heads: set[str] | None = None):
         self.lines = lines
         self.pos = 0
         self.warnings: list[str] = []
+        self.condition_heads = condition_heads if condition_heads is not None else CONDITION_HEADS
 
     def peek(self) -> Optional[Line]:
         return self.lines[self.pos] if self.pos < len(self.lines) else None
@@ -253,7 +219,7 @@ class Parser:
 
     def _looks_like_condition(self, text: str) -> bool:
         first = tokenize(text)[0].lower()
-        return first in ("and", "or", "not") or first in CONDITION_HEADS
+        return first in ("and", "or", "not") or first in self.condition_heads
 
     def _split_command(self, text: str) -> tuple[str, str]:
         words = tokenize(text)
@@ -281,22 +247,34 @@ class Parser:
 
 # Known condition heads (first token) that should be treated as condition text,
 # not as commands, inside monitor/if/while bodies.
-CONDITION_HEADS = {
-    "factiontype", "factionisalive", "i_comparecounter", "i_counter", "trait",
-    "attribute", "isalive", "i_settlementowner", "settlementname", "i_buildingexists",
-    "i_buildingqueued", "i_unitcount", "i_characterlocal", "i_inbattle", "i_wonbattle",
-    "i_capture", "i_ismarried", "i_femalerecord", "i_agent", "i_network", "i_culture",
-    "i_faction", "i_settlementlevel", "i_region", "i_leader", "i_senate", "i_loyalty",
-    "i_turnnumber", "i_year", "i_season", "i_isfactionalive", "career", "militaryservice",
-    "i_hasancillary", "i_hasoffice", "i_issettlementowner", "i_isally", "i_war",
-    "diplomacy", "i_treasury", "i_numunits", "i_numbuildings", "i_army", "i_navy",
-    "i_trait", "i_ancillary", "i_eventcounter", "test", "not", "and", "or",
-    "i_isplayerturn", "i_treasury", "i_settlementowner", "settlementbuildingexists",
-}
+from twscript_profile import BASE_CONDITION_HEADS as CONDITION_HEADS
 
 
 MAX_INCLUDE_DEPTH = 8
 
+
+def _resolve_ci(path: str) -> str | None:
+    path = os.path.abspath(path)
+    if os.path.exists(path):
+        return path
+    parent, name = os.path.split(path)
+    if not name:
+        return None
+    resolved_parent = _resolve_ci(parent)
+    if resolved_parent is None:
+        return None
+    try:
+        entries = os.listdir(resolved_parent)
+    except OSError:
+        return None
+    match = next((entry for entry in entries if entry.casefold() == name.casefold()), None)
+    return os.path.join(resolved_parent, match) if match is not None else None
+
+
+def _case_insensitive_path(path: str) -> str | None:
+    """Resolve a path component-by-component, ignoring case (Windows-authored scripts)."""
+    resolved = _resolve_ci(path)
+    return resolved if resolved is not None and os.path.isfile(resolved) else None
 
 def expand_includes(lines: list[Line], base_dir: str, included: list[str], depth: int = 0) -> list[Line]:
     """Inline include_script files (paths relative to the including file).
@@ -313,9 +291,12 @@ def expand_includes(lines: list[Line], base_dir: str, included: list[str], depth
             raw_path = line.text[len("include_script"):].strip().strip('"')
             if not raw_path:
                 raise ParseError(f"line {line.number}: include_script without a path")
-            child_path = os.path.normpath(os.path.join(base_dir, raw_path))
+            child_path = os.path.normpath(os.path.join(base_dir, raw_path.replace("\\", "/")))
             if not os.path.isfile(child_path):
-                raise ParseError(f"line {line.number}: include_script file not found: {raw_path}")
+                resolved = _case_insensitive_path(child_path)
+                if resolved is None:
+                    raise ParseError(f"line {line.number}: include_script file not found: {raw_path}")
+                child_path = resolved
             included.append(os.path.relpath(child_path, base_dir).replace(os.sep, "/"))
             child_lines = read_lines(child_path)
             # Tolerate a complete script block in the included file.
@@ -329,13 +310,13 @@ def expand_includes(lines: list[Line], base_dir: str, included: list[str], depth
     return out
 
 
-def parse_file(path: str) -> tuple[Block, list[Line], list[str]]:
+def parse_file(path: str, condition_heads: set[str] | None = None) -> tuple[Block, list[Line], list[str]]:
     included: list[str] = []
     raw_lines = read_lines(path)
     lines = expand_includes(raw_lines, os.path.dirname(os.path.abspath(path)), included)
     if not lines:
         raise ParseError("empty script")
-    parser = Parser(lines)
+    parser = Parser(lines, condition_heads=condition_heads)
     return parser.parse(), lines, included
 
 
@@ -1147,6 +1128,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("input", nargs="?", help="campaign_script.txt")
     ap.add_argument("output", nargs="?", help="output .nut file (optional with --check)")
     ap.add_argument("--report", help="write a JSON conversion report here")
+    ap.add_argument("--from", dest="source_profile", help="source format profile id (default: rtw-text)")
+    ap.add_argument("--to", dest="target_profile", help="target format profile id (default: rex-squirrel)")
+    ap.add_argument("--list-profiles", action="store_true", help="list format profiles and exit")
+    ap.add_argument("--data-dir", help="data directory containing EDB/resource files for data-aware conversions")
+    ap.add_argument("--edb", help="export_descr_buildings.txt for hidden-resource mapping")
+    ap.add_argument("--resources", help="descr_sm_resources.txt for RR hidden-resource mapping")
     ap.add_argument("--strict", action="store_true", help="exit non-zero if anything is unmapped")
     ap.add_argument("--check", action="store_true", help="parse and report only; do not write output")
     ap.add_argument("--source-lines", action="store_true", help="emit // file:line comments for each element")
@@ -1162,6 +1149,60 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     if args.version:
         print(f"totalwar-script-converter {VERSION}")
+        return 0
+    if args.list_profiles:
+        try:
+            import twscript_convert
+            print(twscript_convert.list_profiles_text(), end="")
+            return 0
+        except Exception as exc:
+            print(f"totalwar-script-converter: {exc}", file=sys.stderr)
+            return 1
+    if args.source_profile or args.target_profile:
+        source_profile = args.source_profile or "rtw-text"
+        target_profile = args.target_profile or "rex-squirrel"
+        if args.input is None:
+            ap.print_usage()
+            return 1
+        if not args.check and not args.output:
+            print("totalwar-script-converter: output path is required unless --check is used", file=sys.stderr)
+            return 1
+        try:
+            import twscript_convert
+            if args.check:
+                # Parse-only profile check: emit to /dev/null but still report.
+                report = twscript_convert.convert_between(
+                    args.input, os.devnull, source_profile, target_profile,
+                    report_json=args.report, edb=args.edb, resources=args.resources,
+                    data_dir=args.data_dir, optimize=args.optimize, aggressive=args.aggressive,
+                    factor_helpers=args.factor_helpers, source_lines=args.source_lines)
+            else:
+                report = twscript_convert.convert_between(
+                    args.input, args.output, source_profile, target_profile,
+                    report_json=args.report, edb=args.edb, resources=args.resources,
+                    data_dir=args.data_dir, optimize=args.optimize, aggressive=args.aggressive,
+                    factor_helpers=args.factor_helpers, source_lines=args.source_lines)
+        except Exception as exc:
+            print(f"totalwar-script-converter: {exc}", file=sys.stderr)
+            return 1
+        print(f"{'checked' if args.check else 'converted'} {report['source_lines']} source lines -> "
+              f"{report['output_lines']} target lines ({report['source_profile']} -> {report['target_profile']})")
+        print(f"monitors: {report['monitors']}, conditions: {report['conditions']}, commands: {report['commands']}, "
+              f"unmapped: {report['unmapped_count']}, hidden mapped: {report['hidden_mapped']}")
+        if report.get("data_sources"):
+            print("data: " + ", ".join(report["data_sources"]))
+        if report.get("hidden_reversed"):
+            print(f"hidden conditions reversed: {report['hidden_reversed']}")
+        for item in report.get("unsupported", []):
+            if isinstance(item, dict):
+                print(f"  line {item.get('line')}: {item.get('reason')}: {item.get('text')}")
+            else:
+                print(f"  {item}")
+        if args.check_updates:
+            print(check_updates())
+        if args.strict and report["unmapped_count"]:
+            print(f"strict: failing because {report['unmapped_count']} item(s) are unmapped", file=sys.stderr)
+            return 2
         return 0
     if args.input is None:
         if args.check_updates:

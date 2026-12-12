@@ -19,10 +19,13 @@ Fields:
 
 ## Implemented today
 
-`rtw-text` is the current parser and `rex-squirrel` is the current emitter.
-`rr-text` and `rex-text` are planned; `rex-squirrel` output uses the
-`campaign_script_compat.nut` host shim.
+- `rtw-text`: parser + text emitter.
+- `rex-text`: parser + text emitter (classic token set; extensions still partial).
+- `rr-text`: parser + text emitter with RR condition heads.
+- `rex-squirrel`: Squirrel emitter through `campaign_script_compat.nut`.
+- data-aware RR → REX hidden-resource mapping when EDB /
+  `descr_sm_resources.txt` is supplied.
 
-The profiles are intentionally metadata-only for now. The next implementation
-step is to make the parser/emitter select them, then add the shared IR and the
-data-aware RR → REX conversions.
+All supported pairs are exercised by `tests/test_matrix.py`. Native C++/GUI
+profile selection is still being ported; the Python reference is the current
+multi-profile pipeline.
