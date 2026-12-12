@@ -37,10 +37,10 @@ rather than pairwise converters. See:
 - [profiles/README.md](profiles/README.md)
 - [tests/matrix/README.md](tests/matrix/README.md)
 
-Current status: the Python reference supports profile-driven `rtw-text`,
-`rex-text` and `rr-text` sources and text/Squirrel targets. The native C++/GUI
-build still runs the classic `rtw-text -> rex-squirrel` path. See
-`docs/architecture.md` for the porting status.
+Current status: both the Python reference and the native C++ CLI support
+profile-driven `rtw-text`, `rex-text` and `rr-text` sources and text/Squirrel
+targets. The GUI still uses the classic `rtw-text -> rex-squirrel` path. See
+`docs/architecture.md` for the status.
 
 ### Profile CLI (Python reference)
 
@@ -58,9 +58,18 @@ python3 totalwar_script_converter.py \
   campaign_script.txt campaign_script.rex.txt
 ```
 
-Supported pairs are exercised by `tests/test_matrix.py`. Data-aware hidden
-resource mapping is required for RR → REX; without EDB/resource data the
-conversion reports the missing context.
+Supported pairs are exercised by `tests/test_matrix.py` and
+`tests/test_native_matrix.py`. Data-aware hidden-resource mapping is required
+for RR → REX; without EDB/resource data the conversion reports the missing
+context. The native binary accepts the same `--from/--to/--edb/--resources`
+options:
+
+```sh
+./cpp/totalwar-script-converter-linux-x86_64 \
+  --from rr-text --to rex-text \
+  --edb export_descr_buildings.txt \
+  campaign_script.txt campaign_script.rex.txt
+```
 
 Related projects:
 - [rex-squirrel-guide](https://github.com/unlimited-fun-ship-it/rex-squirrel-guide) — Squirrel/Quirrel scripting guide for the REX community patch.
@@ -322,6 +331,7 @@ item into a non-zero exit code (2), and `--check` reports stats without writing 
 python3 tests/run_tests.py
 python3 tests/test_profiles.py
 python3 tests/test_matrix.py
+python3 tests/test_native_matrix.py
 ```
 
 CI runs the same command on push/PR. The tests convert sample scripts and check the emitted

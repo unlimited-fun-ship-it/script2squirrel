@@ -8,7 +8,9 @@
 static void print_usage() {
     std::cout
         << "usage: totalwar-script-converter [-h] [--report REPORT] [--strict] [--check]\n"
-           "                        [--source-lines]\n"
+           "                        [--source-lines] [--from PROFILE] [--to PROFILE]\n"
+           "                        [--list-profiles] [--data-dir DIR] [--edb FILE]\n"
+           "                        [--resources FILE]\n"
            "                        input [output]\n";
 }
 
@@ -24,6 +26,12 @@ int main(int argc, char** argv) {
     bool suggest_factoring = false;
     bool check_updates = false;
     bool factor_helpers = false;
+    bool list_profiles = false;
+    std::optional<std::string> source_profile;
+    std::optional<std::string> target_profile;
+    std::optional<fs::path> data_dir;
+    std::optional<fs::path> edb;
+    std::optional<fs::path> resources;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -68,6 +76,36 @@ int main(int argc, char** argv) {
             std::cout << "totalwar-script-converter " SCRIPT2SQUIRREL_VERSION << "\n";
             return 0;
         }
+        if (arg == "--list-profiles") {
+            list_profiles = true;
+            continue;
+        }
+        auto need_value = [&](const char* what) -> std::string {
+            if (i + 1 >= argc) {
+                throw std::runtime_error(std::string(what) + " requires a value");
+            }
+            return argv[++i];
+        };
+        if (arg == "--from") {
+            source_profile = need_value("--from");
+            continue;
+        }
+        if (arg == "--to") {
+            target_profile = need_value("--to");
+            continue;
+        }
+        if (arg == "--data-dir") {
+            data_dir = fs::path(need_value("--data-dir"));
+            continue;
+        }
+        if (arg == "--edb") {
+            edb = fs::path(need_value("--edb"));
+            continue;
+        }
+        if (arg == "--resources") {
+            resources = fs::path(need_value("--resources"));
+            continue;
+        }
         if (arg == "--report") {
             if (i + 1 >= argc) {
                 std::cerr << "totalwar-script-converter: --report requires a path\n";
@@ -88,6 +126,10 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (list_profiles) {
+        std::cout << list_profiles_text();
+        return 0;
+    }
     if (!input.has_value()) {
         if (check_updates) {
             std::cout << format_update_check(check_for_updates()) << "\n";
@@ -102,6 +144,41 @@ int main(int argc, char** argv) {
     }
 
     try {
+        if (source_profile.has_value() || target_profile.has_value()) {
+            const std::string source = source_profile.value_or("rtw-text");
+            const std::string target = target_profile.value_or("rex-squirrel");
+            const ProfileConversion result = convert_profile(
+                *input, output, source, target, report_path, edb, resources, data_dir, !check);
+            std::cout << (check ? "checked " : "converted ") << result.source_lines
+                      << " source lines -> " << result.output_lines << " target lines ("
+                      << result.source_profile << " -> " << result.target_profile << ")\n";
+            std::cout << "monitors: " << result.monitors << ", conditions: " << result.conditions
+                      << ", commands: " << result.commands << ", unmapped: "
+                      << result.unsupported.size() << ", hidden mapped: " << result.hidden_mapped
+                      << "\n";
+            if (!result.data_sources.empty()) {
+                std::cout << "data: ";
+                for (size_t i = 0; i < result.data_sources.size(); ++i) {
+                    if (i != 0) {
+                        std::cout << ", ";
+                    }
+                    std::cout << result.data_sources[i];
+                }
+                std::cout << "\n";
+            }
+            for (const std::string& item : result.unsupported) {
+                std::cout << "  " << item << "\n";
+            }
+            if (check_updates) {
+                std::cout << format_update_check(check_for_updates()) << "\n";
+            }
+            if (strict && !result.unsupported.empty()) {
+                std::cerr << "strict: failing because " << result.unsupported.size()
+                          << " item(s) are unmapped\n";
+                return 2;
+            }
+            return 0;
+        }
         Report report;
         if (check) {
             report = analyze(*input, optimize, aggressive);

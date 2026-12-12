@@ -26,6 +26,6 @@ Fields:
 - data-aware RR → REX hidden-resource mapping when EDB /
   `descr_sm_resources.txt` is supplied.
 
-All supported pairs are exercised by `tests/test_matrix.py`. Native C++/GUI
-profile selection is still being ported; the Python reference is the current
-multi-profile pipeline.
+All supported pairs are exercised by `tests/test_matrix.py` (Python reference)
+and `tests/test_native_matrix.py` (native C++ CLI). The native profile table is
+validated against these JSON files. GUI profile selection is still pending.

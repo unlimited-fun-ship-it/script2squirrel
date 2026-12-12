@@ -36,6 +36,8 @@ jobs:
         run: ./cpp/build.sh
       - name: Build native CLI test binary
         run: g++ -O2 -std=c++17 cpp/totalwar_script_converter.cpp -o cpp/totalwar-script-converter
+      - name: Native profile conversion matrix
+        run: python3 tests/test_native_matrix.py
       - name: Native/Python parity + benchmark
         run: ./cpp/run_parity_tests.sh
       - name: Linux GUI headless smoke test

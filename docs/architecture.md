@@ -48,10 +48,14 @@ tests/matrix/          source -> target coverage matrix
   heads; RR-specific command/event semantics are still partial.
 - Data-aware RR → REX hidden-resource mapping works with EDB and
   `descr_sm_resources.txt` data.
-- `tests/test_matrix.py` covers the supported profile pairs.
-- Native C++/GUI still run the classic `rtw-text -> rex-squirrel` path; the
-  Python reference is the current multi-profile pipeline.
+- Both the Python reference and native C++ CLI implement profile selection,
+  text emission, hidden-resource mapping and the supported profile matrix.
+- The native profile table is checked against `profiles/*.json` by
+  `tests/test_native_matrix.py`.
+- `tests/test_matrix.py` covers the Python reference; `tests/test_native_matrix.py`
+  covers the native CLI against the same golden outputs.
 - `tools/edb_hidden_resources` remains the standalone C++ data tool.
+- GUI still uses the classic conversion path; profile selection is CLI-first.
 
 ## Conversion policy
 
@@ -72,5 +76,5 @@ best-effort with explicit diagnostics, not lossless translation.
 3. Add profile-selected parsers/emitters — done for text + Squirrel.
 4. Add RR text parsing and RR → REX/Squirrel conversion — partial.
 5. Add REX text and remaining profiles — partial; BI/Alexander planned.
-6. Add the golden conversion matrix and capability report — matrix started;
-   native C++/GUI profile port still pending.
+6. Add the golden conversion matrix and capability report — Python and native
+   CLI matrices are in place; GUI profile UI is pending.

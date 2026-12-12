@@ -470,7 +470,13 @@ static std::string block_end_kind(const std::string& end) {
 
 class Parser {
 public:
-    explicit Parser(std::vector<Line> lines) : m_lines(std::move(lines)) {}
+    explicit Parser(std::vector<Line> lines,
+                    std::unordered_set<std::string> extra_condition_heads = {})
+        : m_lines(std::move(lines)), m_condition_heads(CONDITION_HEADS) {
+        for (const auto& head : extra_condition_heads) {
+            m_condition_heads.insert(lower_ascii(head));
+        }
+    }
 
     std::shared_ptr<Block> parse() {
         auto root = std::make_shared<Block>();
@@ -502,13 +508,13 @@ private:
         return line;
     }
 
-    static bool looks_like_condition(const std::string& text) {
+    bool looks_like_condition(const std::string& text) const {
         const auto words = tokenize_line(text);
         if (words.empty()) {
             return false;
         }
         const std::string first = lower_ascii(words[0]);
-        return CONDITION_HEADS.count(first) != 0;
+        return m_condition_heads.count(first) != 0;
     }
 
     std::pair<std::string, std::string> split_command(const std::string& text) {
@@ -651,6 +657,7 @@ private:
 
     std::vector<Line> m_lines;
     size_t m_pos = 0;
+    std::unordered_set<std::string> m_condition_heads;
 };
 
 static constexpr int MAX_INCLUDE_DEPTH = 8;
@@ -709,7 +716,8 @@ struct ParsedFile {
     std::vector<std::string> included;
 };
 
-static ParsedFile parse_file(const fs::path& path) {
+static ParsedFile parse_file(const fs::path& path,
+                             const std::unordered_set<std::string>& extra_condition_heads = {}) {
     std::vector<std::string> included;
     std::vector<Line> raw = read_lines(path);
     std::vector<Line> lines = expand_includes(raw, fs::absolute(path).parent_path(), included);
@@ -717,7 +725,7 @@ static ParsedFile parse_file(const fs::path& path) {
         throw ParseError("empty script");
     }
     const int source_lines = static_cast<int>(lines.size());
-    Parser parser(std::move(lines));
+    Parser parser(std::move(lines), extra_condition_heads);
     ParsedFile result;
     result.root = parser.parse();
     result.source_lines = source_lines;
@@ -2067,3 +2075,536 @@ protected:
     return report;
 }
 
+
+// ---------------------------------------------------------------------------
+// Format profiles, data context, text emitter and profile-driven conversion
+// ---------------------------------------------------------------------------
+
+struct ProfileInfo {
+    std::string id;
+    std::string label;
+    std::string family;
+    bool parse = false;
+    bool emit = false;
+    std::unordered_set<std::string> extra_condition_heads;
+};
+
+static const std::vector<ProfileInfo>& profile_table() {
+    static const std::vector<ProfileInfo> table = [] {
+        const std::unordered_set<std::string> rr_heads = {
+            "hasresource", "hashiddenresource", "hassettlement", "settlementname",
+            "regionname", "isregion", "i_isregion", "factiontype", "factionisalive",
+            "i_comparecounter", "i_turnnumber", "randompercent", "i_randompercent", "culture",
+            "i_culture", "treasury", "i_treasury", "i_numunits", "i_numbuildings",
+            "i_buildingexists", "i_buildingqueued", "i_unitcount", "i_characterlocal",
+            "i_agent", "i_inbattle", "i_wonbattle", "i_capture", "i_ismarried",
+            "i_femalerecord", "i_loyalty", "i_senate", "i_leader", "i_settlementowner",
+            "i_settlementlevel", "i_region", "i_eventcounter", "i_hasancillary", "i_hasoffice",
+            "i_isally", "i_war", "diplomacy", "i_army", "i_navy", "militaryservice", "career",
+            "trait", "attribute", "isalive",};
+        const std::unordered_set<std::string> rex_heads = {
+            "hasresource", "hashiddenresource", "hassettlement", "settlementname",
+            "regionname", "isregion", "i_isregion",};
+        return std::vector<ProfileInfo>{
+            {"rtw-text", "Original Rome: Total War campaign text", "text-script", true, true, {}},
+            {"rtw-bi-text", "Rome: Total War Barbarian Invasion campaign text", "text-script", false, false, {}},
+            {"rtw-alex-text", "Rome: Total War Alexander campaign text", "text-script", false, false, {}},
+            {"rex-text", "REX campaign text", "text-script", true, true, rex_heads},
+            {"rex-squirrel", "REX Squirrel module", "squirrel", false, true, {}},
+            {"rr-text", "Rome Remastered campaign text", "text-script", true, true, rr_heads},
+        };
+    }();
+    return table;
+}
+
+static const ProfileInfo* find_profile(const std::string& id) {
+    for (const ProfileInfo& profile : profile_table()) {
+        if (profile.id == id) {
+            return &profile;
+        }
+    }
+    return nullptr;
+}
+
+static std::unordered_set<std::string> profile_condition_heads(const ProfileInfo& profile) {
+    std::unordered_set<std::string> heads = CONDITION_HEADS;
+    for (const std::string& head : profile.extra_condition_heads) {
+        heads.insert(lower_ascii(head));
+    }
+    return heads;
+}
+
+static std::string list_profiles_text() {
+    std::string out = "id\tlabel\tparse\temit\n";
+    for (const ProfileInfo& profile : profile_table()) {
+        out += profile.id + "\t" + profile.label + "\t" +
+               (profile.parse ? "true" : "false") + "\t" +
+               (profile.emit ? "true" : "false") + "\n";
+    }
+    return out;
+}
+
+struct DataContext {
+    std::unordered_set<std::string> hidden_resources;
+    std::vector<std::string> sources;
+};
+
+static std::string read_text_file(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        throw std::runtime_error("cannot open " + path.string());
+    }
+    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return data;
+}
+
+static std::string erase_bom(std::string text) {
+    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
+        static_cast<unsigned char>(text[1]) == 0xBB &&
+        static_cast<unsigned char>(text[2]) == 0xBF) {
+        text.erase(0, 3);
+    }
+    return text;
+}
+
+static std::string strip_semicolon_comments(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    char quote = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quote) {
+            out.push_back(c);
+            if (c == '\\' && i + 1 < text.size()) {
+                out.push_back(text[++i]);
+            }
+            else if (c == quote) {
+                quote = 0;
+            }
+        }
+        else if (c == '"' || c == '\'') {
+            quote = c;
+            out.push_back(c);
+        }
+        else if (c == ';') {
+            while (i + 1 < text.size() && text[i + 1] != '\n') {
+                ++i;
+            }
+            if (i + 1 < text.size()) {
+                out.push_back('\n');
+            }
+        }
+        else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+static std::size_t matching_brace(std::string_view text, std::size_t open) {
+    int depth = 0;
+    char quote = 0;
+    for (std::size_t i = open; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quote) {
+            if (c == '\\') {
+                ++i;
+            }
+            else if (c == quote) {
+                quote = 0;
+            }
+        }
+        else if (c == '"' || c == '\'') {
+            quote = c;
+        }
+        else if (c == '{') {
+            ++depth;
+        }
+        else if (c == '}') {
+            if (--depth == 0) {
+                return i;
+            }
+        }
+    }
+    return std::string::npos;
+}
+
+static std::unordered_set<std::string> read_edb_hidden(const fs::path& path) {
+    std::unordered_set<std::string> hidden;
+    std::istringstream in(erase_bom(read_text_file(path)));
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::size_t semi = line.find(';');
+        if (semi != std::string::npos) {
+            line.erase(semi);
+        }
+        const auto words = split_words(line);
+        if (words.empty() || lower_ascii(words[0]) != "hidden_resources") {
+            continue;
+        }
+        for (std::size_t i = 1; i < words.size(); ++i) {
+            std::string name = words[i];
+            while (!name.empty() && (name.back() == ',' || name.back() == ';')) {
+                name.pop_back();
+            }
+            if (!name.empty()) {
+                hidden.insert(lower_ascii(name));
+            }
+        }
+    }
+    return hidden;
+}
+
+static std::unordered_set<std::string> read_sm_resources_hidden(const fs::path& path) {
+    std::unordered_set<std::string> hidden;
+    const std::string text = strip_semicolon_comments(erase_bom(read_text_file(path)));
+    static const std::regex key_re("\"([A-Za-z0-9_.-]+)\"\\s*:\\s*\\{");
+    static const std::regex hidden_re("\"subtype\"\\s*:\\s*\"hidden\"", std::regex::icase);
+    for (std::sregex_iterator it(text.begin(), text.end(), key_re), end; it != end; ++it) {
+        const std::size_t open = static_cast<std::size_t>(it->position() + it->length() - 1);
+        const std::size_t close = matching_brace(text, open);
+        if (close == std::string::npos) {
+            continue;
+        }
+        const std::string body = text.substr(open, close - open + 1);
+        if (std::regex_search(body, hidden_re)) {
+            hidden.insert(lower_ascii((*it)[1].str()));
+        }
+    }
+    return hidden;
+}
+
+static DataContext load_data_context(const std::optional<fs::path>& edb,
+                                     const std::optional<fs::path>& resources,
+                                     const std::optional<fs::path>& data_dir) {
+    DataContext context;
+    std::optional<fs::path> edb_path = edb;
+    std::optional<fs::path> resource_path = resources;
+    if (data_dir.has_value()) {
+        if (!edb_path.has_value()) {
+            const fs::path candidate = *data_dir / "export_descr_buildings.txt";
+            if (fs::is_regular_file(candidate)) {
+                edb_path = candidate;
+            }
+        }
+        if (!resource_path.has_value()) {
+            const fs::path candidate = *data_dir / "descr_sm_resources.txt";
+            if (fs::is_regular_file(candidate)) {
+                resource_path = candidate;
+            }
+        }
+    }
+    if (edb_path.has_value()) {
+        auto values = read_edb_hidden(*edb_path);
+        if (!values.empty()) {
+            context.hidden_resources.insert(values.begin(), values.end());
+            context.sources.push_back("edb:" + edb_path->string());
+        }
+    }
+    if (resource_path.has_value()) {
+        auto values = read_sm_resources_hidden(*resource_path);
+        if (!values.empty()) {
+            context.hidden_resources.insert(values.begin(), values.end());
+            context.sources.push_back("sm_resources:" + resource_path->string());
+        }
+    }
+    return context;
+}
+
+struct TransformStats {
+    int hidden_mapped = 0;
+    int hidden_reversed = 0;
+    std::vector<std::string> lossy;
+};
+
+static std::string rewrite_condition_text(const std::string& text, const std::string& source,
+                                          const std::string& target,
+                                          const std::unordered_set<std::string>& hidden,
+                                          TransformStats& stats) {
+    std::string out = text;
+    if (source == "rr-text" && (target == "rex-text" || target == "rex-squirrel")) {
+        static const std::regex re(R"((^|[\s(])HasResource([ \t]+)([A-Za-z0-9_.-]+))",
+                                   std::regex::icase);
+        std::string mapped;
+        std::size_t last = 0;
+        for (std::sregex_iterator it(out.begin(), out.end(), re), end; it != end; ++it) {
+            const std::smatch& m = *it;
+            const std::size_t pos = static_cast<std::size_t>(m.position());
+            mapped.append(out, last, pos - last);
+            const std::string name = lower_ascii(m[3].str());
+            if (hidden.count(name) != 0) {
+                mapped += m[1].str();
+                mapped += "HasHiddenResource";
+                mapped += m[2].str();
+                mapped += m[3].str();
+                ++stats.hidden_mapped;
+            }
+            else {
+                mapped += m[0].str();
+            }
+            last = pos + static_cast<std::size_t>(m.length());
+        }
+        mapped.append(out, last, std::string::npos);
+        out = std::move(mapped);
+    }
+    else if ((source == "rex-text" || source == "rex-squirrel") && target == "rr-text") {
+        static const std::regex re(R"(\bHasHiddenResource\b)", std::regex::icase);
+        std::string mapped;
+        std::size_t last = 0;
+        for (std::sregex_iterator it(out.begin(), out.end(), re), end; it != end; ++it) {
+            const std::smatch& m = *it;
+            const std::size_t pos = static_cast<std::size_t>(m.position());
+            mapped.append(out, last, pos - last);
+            mapped += "HasResource";
+            ++stats.hidden_reversed;
+            last = pos + static_cast<std::size_t>(m.length());
+        }
+        mapped.append(out, last, std::string::npos);
+        out = std::move(mapped);
+    }
+    return out;
+}
+
+static void transform_conditions(Block& block, const std::string& source, const std::string& target,
+                                 const std::unordered_set<std::string>& hidden, TransformStats& stats) {
+    for (Condition& condition : block.conditions) {
+        condition.text = rewrite_condition_text(condition.text, source, target, hidden, stats);
+    }
+    if ((block.kind == "if" || block.kind == "while" || block.kind == "for") &&
+        !block.header.empty()) {
+        block.header = rewrite_condition_text(block.header, source, target, hidden, stats);
+    }
+    for (Node& node : block.commands) {
+        if (node.kind == Node::Kind::Block && node.block) {
+            transform_conditions(*node.block, source, target, hidden, stats);
+        }
+    }
+}
+
+static void append_text_line(std::string& out, int indent, const std::string& text) {
+    out.append(static_cast<std::size_t>(indent) * 4, ' ');
+    out += trim(text);
+    out += '\n';
+}
+
+static void emit_text_node(const Node& node, int indent, std::string& out);
+
+static void emit_text_block(const std::shared_ptr<Block>& block, int indent, std::string& out) {
+    std::string opener;
+    if (block->kind == "monitor") {
+        opener = block->header.empty() ? "monitor_conditions" : "monitor_event " + block->header;
+    }
+    else if (block->kind == "if") {
+        opener = (block->negated ? "if_not " : "if ") + block->header;
+    }
+    else if (block->kind == "while") {
+        if (block->holding) {
+            opener = "holding_while " + block->header;
+        }
+        else {
+            opener = (block->negated ? "while_not " : "while ") + block->header;
+        }
+    }
+    else if (block->kind == "for") {
+        opener = "for_each " + block->for_header;
+    }
+    else {
+        throw std::runtime_error("cannot emit block kind " + block->kind);
+    }
+    append_text_line(out, indent, opener);
+    const bool first_is_header =
+        (block->kind == "if" || block->kind == "while" || block->kind == "for") &&
+        !block->header.empty();
+    for (std::size_t i = 0; i < block->conditions.size(); ++i) {
+        if (first_is_header && i == 0 && trim(block->conditions[i].text) == trim(block->header)) {
+            continue;
+        }
+        append_text_line(out, indent + 1, block->conditions[i].text);
+    }
+    for (const Node& child : block->commands) {
+        emit_text_node(child, indent + 1, out);
+    }
+    const std::string end = block->kind == "monitor" ? "end_monitor"
+                            : block->kind == "if" ? "end_if"
+                            : block->kind == "while" ? "end_while"
+                            : "end_for";
+    append_text_line(out, indent, end);
+}
+
+static void emit_text_node(const Node& node, int indent, std::string& out) {
+    if (node.kind == Node::Kind::Command) {
+        append_text_line(out, indent, node.command.line.text);
+        if (!node.command.block.empty()) {
+            append_text_line(out, indent, "{");
+            for (const Line& line : node.command.block) {
+                append_text_line(out, indent + 1, line.text);
+            }
+            append_text_line(out, indent, "}");
+        }
+        return;
+    }
+    emit_text_block(node.block, indent, out);
+}
+
+static std::string emit_text(const std::shared_ptr<Block>& root) {
+    std::string out;
+    const bool has_wrapper =
+        root->line.number != 0 && lower_ascii(trim(root->line.text)) == "script";
+    if (has_wrapper) {
+        out += "script\n";
+    }
+    for (const Node& node : root->commands) {
+        emit_text_node(node, 0, out);
+    }
+    if (has_wrapper) {
+        out += "end_script\n";
+    }
+    return out;
+}
+
+static void count_text_block(const std::shared_ptr<Block>& block, int& monitors, int& conditions,
+                             int& commands) {
+    conditions += static_cast<int>(block->conditions.size());
+    for (const Node& node : block->commands) {
+        if (node.kind == Node::Kind::Block && node.block) {
+            if (node.block->kind == "monitor") {
+                ++monitors;
+            }
+            count_text_block(node.block, monitors, conditions, commands);
+        }
+        else {
+            ++commands;
+        }
+    }
+}
+
+struct ProfileConversion {
+    std::string source_profile;
+    std::string target_profile;
+    int source_lines = 0;
+    int output_lines = 0;
+    int monitors = 0;
+    int conditions = 0;
+    int commands = 0;
+    int hidden_mapped = 0;
+    int hidden_reversed = 0;
+    std::vector<std::string> included;
+    std::vector<std::string> data_sources;
+    std::vector<std::string> unsupported;
+};
+
+static void write_profile_report(const fs::path& path, const ProfileConversion& conversion) {
+    std::string out = "{\n";
+    out += " \"source_profile\": " + json_string(conversion.source_profile) + ",\n";
+    out += " \"target_profile\": " + json_string(conversion.target_profile) + ",\n";
+    out += " \"source_lines\": " + std::to_string(conversion.source_lines) + ",\n";
+    out += " \"output_lines\": " + std::to_string(conversion.output_lines) + ",\n";
+    out += " \"monitors\": " + std::to_string(conversion.monitors) + ",\n";
+    out += " \"conditions\": " + std::to_string(conversion.conditions) + ",\n";
+    out += " \"commands\": " + std::to_string(conversion.commands) + ",\n";
+    out += " \"hidden_mapped\": " + std::to_string(conversion.hidden_mapped) + ",\n";
+    out += " \"hidden_reversed\": " + std::to_string(conversion.hidden_reversed) + ",\n";
+    auto write_string_array = [&](const char* name, const std::vector<std::string>& values) {
+        out += " \"" + std::string(name) + "\": [";
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (i != 0) {
+                out += ", ";
+            }
+            out += json_string(values[i]);
+        }
+        out += "],\n";
+    };
+    write_string_array("included", conversion.included);
+    write_string_array("data_sources", conversion.data_sources);
+    write_string_array("unsupported", conversion.unsupported);
+    out += " \"unmapped_count\": " + std::to_string(conversion.unsupported.size()) + "\n";
+    out += "}";
+    std::ofstream file(path, std::ios::binary);
+    if (!file) {
+        throw std::runtime_error("cannot write " + path.string());
+    }
+    file.write(out.data(), static_cast<std::streamsize>(out.size()));
+}
+
+static ProfileConversion convert_profile(const fs::path& src, const std::optional<fs::path>& dst,
+                                         const std::string& source_id, const std::string& target_id,
+                                         const std::optional<fs::path>& report_json,
+                                         const std::optional<fs::path>& edb,
+                                         const std::optional<fs::path>& resources,
+                                         const std::optional<fs::path>& data_dir,
+                                         bool write_output = true) {
+    const ProfileInfo* source = find_profile(source_id);
+    const ProfileInfo* target = find_profile(target_id);
+    if (source == nullptr) {
+        throw std::runtime_error("unknown source profile: " + source_id);
+    }
+    if (target == nullptr) {
+        throw std::runtime_error("unknown target profile: " + target_id);
+    }
+    if (!source->parse) {
+        throw std::runtime_error("profile '" + source->id + "' has no parser");
+    }
+    if (!target->emit) {
+        throw std::runtime_error("profile '" + target->id + "' has no emitter");
+    }
+    ParsedFile parsed = parse_file(src, profile_condition_heads(*source));
+    const DataContext data = load_data_context(edb, resources, data_dir);
+    TransformStats transform;
+    transform_conditions(*parsed.root, source->id, target->id, data.hidden_resources, transform);
+    if (source->id == "rr-text" &&
+        (target->id == "rex-text" || target->id == "rex-squirrel") &&
+        data.hidden_resources.empty()) {
+        transform.lossy.push_back(
+            "no EDB/descr_sm_resources data; hidden-resource conditions were not remapped");
+    }
+
+    ProfileConversion conversion;
+    conversion.source_profile = source->id;
+    conversion.target_profile = target->id;
+    conversion.source_lines = parsed.source_lines;
+    conversion.included = parsed.included;
+    conversion.data_sources = data.sources;
+    conversion.hidden_mapped = transform.hidden_mapped;
+    conversion.hidden_reversed = transform.hidden_reversed;
+    conversion.unsupported = transform.lossy;
+
+    std::string output_text;
+    if (target->id == "rex-squirrel") {
+        std::ostringstream out;
+        Emitter emitter(src.string(), false, out, false);
+        emitter.emit_file(parsed.root);
+        output_text = out.str();
+        conversion.monitors = emitter.monitor_count();
+        conversion.conditions = emitter.condition_count();
+        conversion.commands = emitter.command_count();
+        for (const ReportItem& item : emitter.report()) {
+            conversion.unsupported.push_back("line " + std::to_string(item.line) + ": " +
+                                             item.reason + ": " + item.text);
+        }
+    }
+    else if (target->family == "text-script") {
+        output_text = emit_text(parsed.root);
+        count_text_block(parsed.root, conversion.monitors, conversion.conditions,
+                         conversion.commands);
+        if (!parsed.included.empty()) {
+            conversion.unsupported.push_back(
+                "include_script files were expanded; includes are not preserved in text output");
+        }
+    }
+    else {
+        throw std::runtime_error("unsupported target family: " + target->family);
+    }
+    conversion.output_lines = static_cast<int>(std::count(output_text.begin(), output_text.end(), '\n'));
+
+    if (write_output && dst.has_value()) {
+        std::ofstream out(*dst, std::ios::binary);
+        if (!out) {
+            throw std::runtime_error("cannot write " + dst->string());
+        }
+        out.write(output_text.data(), static_cast<std::streamsize>(output_text.size()));
+    }
+    if (report_json.has_value()) {
+        write_profile_report(*report_json, conversion);
+    }
+    return conversion;
+}
