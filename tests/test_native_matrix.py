@@ -22,6 +22,7 @@ CASES = [
     ('m2tw_to_rex_squirrel', 'm2tw-text', 'rex-squirrel', [], 'expected.nut'),
     ('m2tw_to_lua', 'm2tw-text', 'lua', [], 'expected.lua'),
     ('rtw_to_m2ex_squirrel', 'rtw-text', 'm2ex-squirrel', [], 'expected.nut'),
+    ('else_control_flow', 'rtw-text', 'rex-text', [], 'expected.txt'),
 ]
 
 failures = 0

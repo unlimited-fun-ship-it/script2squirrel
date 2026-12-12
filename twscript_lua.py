@@ -102,6 +102,10 @@ class LuaEmitter:
             self.emit(pad + f"if {cond} then")
             for child in block.commands:
                 self.emit_node(child, indent + 1)
+            if block.else_block is not None:
+                self.emit(pad + "else")
+                for child in block.else_block.commands:
+                    self.emit_node(child, indent + 1)
             self.emit(pad + "end")
             return
         if block.kind == "while":

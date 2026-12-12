@@ -1,0 +1,10 @@
+script
+monitor_event FactionTurnStart
+    FactionType romans_julii
+    if I_CompareCounter flag = 0
+        console_command add_money 100
+    else
+        console_command add_money 200
+    end_if
+end_monitor
+end_script

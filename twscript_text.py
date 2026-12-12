@@ -51,6 +51,8 @@ def transform_conditions(root: Block, source: str, target: str, hidden: set[str]
         for child in block.commands:
             if isinstance(child, Block):
                 visit(child)
+        if block.else_block is not None:
+            visit(block.else_block)
     visit(root)
 
 
@@ -102,6 +104,10 @@ def _emit_node(node, indent: str, out: list[str]) -> None:
     _emit_condition_lines(block, indent + "    ", out)
     for child in block.commands:
         _emit_node(child, indent + "    ", out)
+    if block.kind == "if" and block.else_block is not None:
+        out.append(indent + "else")
+        for child in block.else_block.commands:
+            _emit_node(child, indent + "    ", out)
     end = {
         "monitor": "end_monitor",
         "if": "end_if",
@@ -123,6 +129,8 @@ def count_ir(root: Block) -> dict[str, int]:
                 visit(child)
             else:
                 counts["commands"] += 1
+        if block.else_block is not None:
+            visit(block.else_block)
 
     visit(root)
     return counts

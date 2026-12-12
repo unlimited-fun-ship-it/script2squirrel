@@ -190,6 +190,13 @@ class Parser:
                     if child.header:
                         child.conditions.append(Condition(line, child.header))
                 end = self._parse_into(child, set())
+                if end == "else":
+                    if child.kind != "if":
+                        raise ParseError(f"line {line.number}: else outside if block")
+                    else_line = self.take()
+                    else_block = Block("else", else_line)
+                    child.else_block = else_block
+                    end = self._parse_into(else_block, set())
                 if end not in BLOCK_ENDS:
                     raise ParseError(f"line {line.number}: {block.kind} block closed by {end}")
                 expected = "monitor" if child.kind == "monitor" else child.kind
@@ -915,6 +922,11 @@ class Emitter:
                 self.indent += 1
                 self.emit_block(node)
                 self.indent -= 1
+                if node.else_block is not None:
+                    self.emit("} else {")
+                    self.indent += 1
+                    self.emit_block(node.else_block)
+                    self.indent -= 1
                 self.emit("}")
             else:
                 # nested plain script block

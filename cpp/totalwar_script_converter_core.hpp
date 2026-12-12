@@ -428,6 +428,7 @@ struct Block {
     bool negated = false;
     bool holding = false;
     std::string for_header;
+    std::shared_ptr<Block> else_block;
 };
 
 struct ParseError : std::runtime_error {
@@ -617,7 +618,19 @@ private:
                     }
                 }
 
-                const std::string end = parse_into(*child);
+                std::string end = parse_into(*child);
+                if (end == "else") {
+                    if (child->kind != "if") {
+                        throw ParseError("line " + std::to_string(header_line.number) +
+                                         ": else outside if block");
+                    }
+                    const Line else_line = take();
+                    auto else_block = std::make_shared<Block>();
+                    else_block->kind = "else";
+                    else_block->line = else_line;
+                    child->else_block = else_block;
+                    end = parse_into(*else_block);
+                }
                 if (BLOCK_ENDS.count(end) == 0) {
                     throw ParseError("line " + std::to_string(header_line.number) + ": " + block.kind +
                                      " block closed by " + end);
@@ -660,6 +673,30 @@ private:
     std::unordered_set<std::string> m_condition_heads;
 };
 
+
+static fs::path resolve_case_insensitive(const fs::path& path) {
+    if (fs::exists(path)) {
+        return path;
+    }
+    const fs::path parent = path.parent_path();
+    const fs::path name = path.filename();
+    if (name.empty()) {
+        return {};
+    }
+    const fs::path resolved_parent = resolve_case_insensitive(parent);
+    if (resolved_parent.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    for (fs::directory_iterator it(resolved_parent, ec), end; it != end && !ec; it.increment(ec)) {
+        const std::string candidate = it->path().filename().string();
+        if (lower_ascii(candidate) == lower_ascii(name.string())) {
+            return it->path();
+        }
+    }
+    return {};
+}
+
 static constexpr int MAX_INCLUDE_DEPTH = 8;
 
 static std::vector<Line> expand_includes(const std::vector<Line>& lines, const fs::path& base_dir,
@@ -671,19 +708,26 @@ static std::vector<Line> expand_includes(const std::vector<Line>& lines, const f
     for (const Line& line : lines) {
         const auto words = tokenize_line(line.text);
         if (!words.empty() && lower_ascii(words[0]) == "include_script") {
-            const std::string raw_path =
+            std::string raw_path =
                 strip_quotes(trim(std::string_view(line.text).substr(std::strlen("include_script"))));
             if (raw_path.empty()) {
                 throw ParseError("line " + std::to_string(line.number) + ": include_script without a path");
             }
+            std::replace(raw_path.begin(), raw_path.end(), '\\', '/');
             fs::path child_path = fs::path(raw_path);
             if (child_path.is_relative()) {
                 child_path = base_dir / child_path;
             }
             child_path = child_path.lexically_normal();
             if (!fs::is_regular_file(child_path)) {
-                throw ParseError("line " + std::to_string(line.number) +
-                                 ": include_script file not found: " + raw_path);
+                const fs::path resolved = resolve_case_insensitive(child_path);
+                if (!resolved.empty() && fs::is_regular_file(resolved)) {
+                    child_path = resolved;
+                }
+                else {
+                    throw ParseError("line " + std::to_string(line.number) +
+                                     ": include_script file not found: " + raw_path);
+                }
             }
             std::error_code ec;
             std::string rel = fs::relative(child_path, base_dir, ec).generic_string();
@@ -1872,6 +1916,12 @@ private:
                 ++m_indent;
                 emit_block(child);
                 --m_indent;
+                if (child.else_block) {
+                    emit("} else {");
+                    ++m_indent;
+                    emit_block(*child.else_block);
+                    --m_indent;
+                }
                 emit("}");
             }
             else {
@@ -2387,6 +2437,9 @@ static void transform_conditions(Block& block, const std::string& source, const 
             transform_conditions(*node.block, source, target, hidden, stats);
         }
     }
+    if (block.else_block) {
+        transform_conditions(*block.else_block, source, target, hidden, stats);
+    }
 }
 
 static void append_text_line(std::string& out, int indent, const std::string& text) {
@@ -2431,6 +2484,12 @@ static void emit_text_block(const std::shared_ptr<Block>& block, int indent, std
     }
     for (const Node& child : block->commands) {
         emit_text_node(child, indent + 1, out);
+    }
+    if (block->kind == "if" && block->else_block) {
+        append_text_line(out, indent, "else");
+        for (const Node& child : block->else_block->commands) {
+            emit_text_node(child, indent + 1, out);
+        }
     }
     const std::string end = block->kind == "monitor" ? "end_monitor"
                             : block->kind == "if" ? "end_if"
@@ -2594,6 +2653,12 @@ static void lua_emit_block(const std::shared_ptr<Block>& block, int indent, LuaE
         }
         for (const Node& child : block->commands) {
             lua_emit_node(child, indent + 1, result);
+        }
+        if (block->kind == "if" && block->else_block) {
+            lua_emit_line(result.text, indent, "else");
+            for (const Node& child : block->else_block->commands) {
+                lua_emit_node(child, indent + 1, result);
+            }
         }
         lua_emit_line(result.text, indent, "end");
         return;

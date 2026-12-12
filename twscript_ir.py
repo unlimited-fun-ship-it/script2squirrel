@@ -5,6 +5,7 @@ The parser and all emitters operate on these types. Format-specific profiles
 provide token names and condition heads, but the tree shape is common.
 """
 from dataclasses import dataclass, field
+from typing import Optional
 
 @dataclass
 class Line:
@@ -38,6 +39,7 @@ class Block:
     negated: bool = False
     holding: bool = False      # holding_while: run all iterations in one tick
     for_header: str = ""       # for_each: raw header text (iterator/scope/identifier)
+    else_block: Optional["Block"] = None
 
 
 class ParseError(Exception):
